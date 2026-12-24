@@ -1,4 +1,4 @@
-import { $, setIcon, setMovie, setSubtitle } from "./player.js";
+import { $, playbackInfo, setIcon, setMovie, setSubtitle } from "./player.js";
 import { toggleMenu } from "./landing.js";
 import {
   availability,
@@ -14,13 +14,32 @@ import {
 } from "./library.js";
 
 let auth = { key: "" };
-let movie, chosen, query, pendingOpen, afterKey;
+let movie, query, pendingOpen, afterKey;
 let results = [];
 let generation = 0;
 let requestId = 0;
 let selection = 0;
 let streaming = false;
 const cache = new Map();
+const downloading = new Map();
+
+function cacheSubtitle(fileId, data) {
+  cache.set(fileId, data);
+  if (cache.size > 20) cache.delete(cache.keys().next().value);
+}
+
+function downloadSubtitle(fileId) {
+  if (!downloading.has(fileId)) {
+    const request = post("download", { ...auth, id: fileId })
+      .then((data) => {
+        cacheSubtitle(fileId, data);
+        return data;
+      })
+      .finally(() => downloading.delete(fileId));
+    downloading.set(fileId, request);
+  }
+  return downloading.get(fileId);
+}
 
 function message(
   text = "",
@@ -163,7 +182,6 @@ function resetResults() {
 
 function clearTrack() {
   selection++;
-  chosen = null;
   setSubtitle(null);
 }
 
@@ -200,8 +218,11 @@ function selectMovie(data, entry) {
   $("movieTitle").textContent = entry.title;
   loadAtPosition(data, entry);
   if (entry.caption) {
-    const { data, name, filename } = entry.caption;
-    setSubtitle(data, name, filename, entry);
+    const caption = entry.caption;
+    // Only OpenSubtitles tracks had a generated download filename in older history.
+    caption.source ??= caption.filename ? "OpenSubtitles" : "Local";
+    if (caption.fileId) cacheSubtitle(caption.fileId, caption.data);
+    setSubtitle(caption, entry);
   }
   watch(entry, movie.file);
   empty("Ready to search", "Search for subtitles in your selected language.");
@@ -375,6 +396,12 @@ $("sort").onchange = render;
 
 function render() {
   if (!results.length) return;
+  const caption = playbackInfo().caption;
+  let activeId = caption?.fileId;
+  if (caption?.source === "OpenSubtitles" && !activeId) {
+    const matches = results.filter((file) => file.name === caption.name);
+    if (matches.length === 1) activeId = matches[0].id;
+  }
   const order = [...results];
   if ($("sort").value === "downloads")
     order.sort((a, b) => b.downloads - a.downloads);
@@ -386,10 +413,15 @@ function render() {
   $("empty").hidden = true;
   $("list").hidden = false;
   for (const file of order) {
+    const active = activeId === file.id;
+    const downloaded = cache.has(file.id);
+    const status = active ? "Selected" : downloaded ? "Downloaded" : "Preview";
+    const icon = active ? "circle-check" : downloaded ? "check" : "play";
     const row = document.createElement("button");
     row.className = "result";
-    row.setAttribute("aria-pressed", String(chosen === file.id));
-    row.title = "Preview " + file.name;
+    row.setAttribute("aria-pressed", String(active));
+    row.dataset.status = status;
+    row.title = status + " · OpenSubtitles · " + file.name;
     row.innerHTML =
       '<div><strong></strong><small><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#download"></use></svg></small></div><svg class="icon" aria-hidden="true"><use></use></svg>';
     row.querySelector("strong").textContent = file.name;
@@ -408,10 +440,7 @@ function render() {
       );
     row
       .querySelector(":scope > svg use")
-      .setAttribute(
-        "href",
-        "/static/icons.svg#" + (chosen === file.id ? "circle-check" : "play"),
-      );
+      .setAttribute("href", "/static/icons.svg#" + icon);
     row.onclick = () => preview(file, row);
     $("list").append(row);
   }
@@ -488,17 +517,13 @@ $("more").onclick = () => search(true);
 async function preview(file, row) {
   const id = ++selection;
   message();
-  if (!cache.has(file.id)) {
-    if (!auth.key) return keyDialog(() => preview(file, row));
-    cache.set(file.id, post("download", { ...auth, id: file.id }));
-    if (cache.size > 20) cache.delete(cache.keys().next().value);
-  }
+  if (!cache.has(file.id) && !auth.key)
+    return keyDialog(() => preview(file, row));
   row.disabled = true;
   row.querySelector("small").textContent = "Loading subtitle…";
   try {
-    const data = await cache.get(file.id);
+    const data = cache.get(file.id) ?? (await downloadSubtitle(file.id));
     if (id !== selection) return;
-    chosen = file.id;
     const stem = movie.stream
       ? $("streamTitle").value.trim()
       : movie.name.replace(/\.[^.]+$/, "");
@@ -507,10 +532,15 @@ async function preview(file, row) {
       "." +
       (file.language || $("language").value) +
       ".srt";
-    setSubtitle(data, file.name, filename);
+    setSubtitle({
+      data,
+      name: file.name,
+      filename,
+      source: "OpenSubtitles",
+      fileId: file.id,
+    });
     checkpoint();
   } catch (error) {
-    cache.delete(file.id);
     if (id !== selection) return;
     if (error.status === 401)
       keyDialog(() => preview(file, row), error.message);
@@ -529,8 +559,7 @@ async function loadLocal(file) {
       throw Error("Choose a subtitle under 4 MB.");
     const data = await post("local", file);
     if (id !== selection) return;
-    chosen = null;
-    setSubtitle(data, file.name);
+    setSubtitle({ data, name: file.name, source: "Local" });
     checkpoint();
     if (results.length) render();
   } catch (error) {

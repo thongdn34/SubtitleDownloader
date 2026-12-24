@@ -14,6 +14,7 @@
   --muted: #a4a4a9;
   --text: #f6f6f7;
   --accent: #ffab38;
+  --success: #58d5aa;
   --amber: #ffa62e;
   --soft: #372817;
   font:
@@ -468,6 +469,22 @@ video::cue {
   justify-content: flex-start;
   height: 62px;
 }
+#trackSource {
+  flex-shrink: 0;
+  background: var(--hover);
+  color: var(--text);
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  padding: 3px 7px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+#trackSource[data-source="OpenSubtitles"] {
+  background: var(--soft);
+  border-color: transparent;
+  color: var(--accent);
+}
 #trackName {
   flex: 1;
   white-space: nowrap;
@@ -618,6 +635,11 @@ li {
 }
 .result[aria-pressed="true"] {
   box-shadow: inset 3px 0 var(--accent);
+}
+.result[data-status="Downloaded"] > .icon,
+.result[aria-pressed="true"] > .icon {
+  color: var(--success);
+  stroke-width: 2.4;
 }
 #more {
   margin: 17px auto;
@@ -784,6 +806,29 @@ ol {
   }
   #browse {
     height: 34px;
+  }
+}
+@media (max-width: 560px), (min-width: 801px) and (max-width: 1000px) {
+  .track:has(#trackSource:not([hidden])) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    align-content: center;
+    row-gap: 4px;
+    height: 64px;
+  }
+  .track > :is(.icon, #save, #load) {
+    grid-row: 1 / 3;
+  }
+  #trackSource {
+    grid-area: 1 / 2;
+    justify-self: start;
+    padding: 2px 5px;
+  }
+  #trackName {
+    grid-area: 2 / 2;
+  }
+  .track #load {
+    grid-column: 4;
   }
 }
 @media (max-width: 560px) {

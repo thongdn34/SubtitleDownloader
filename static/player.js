@@ -11,7 +11,7 @@ const video = $("video");
 const screen = $("screen");
 const seek = $("seek");
 const track = video.addTextTrack("subtitles", "Subframe");
-let movie, subtitle, duration, idleTimer;
+let movie, caption, duration, idleTimer;
 let offset = 0;
 let delay = 0;
 let compatible = false;
@@ -48,7 +48,7 @@ function rebuild() {
   const visible = track.mode === "showing";
   track.mode = "hidden";
   for (const cue of Array.from(track.cues)) track.removeCue(cue);
-  for (const [start, end, text] of subtitle?.cues || []) {
+  for (const [start, end, text] of caption?.data.cues || []) {
     const shift = delay / 10 - offset;
     if (end + shift <= 0) continue;
     const plain = text
@@ -66,12 +66,19 @@ function rebuild() {
   $("delay").value = (delay / 10).toFixed(1) + "s";
 }
 
-let caption;
+const trackSource = document.createElement("span");
+trackSource.id = "trackSource";
+trackSource.hidden = true;
+trackSource.setAttribute("role", "status");
+$("trackName").before(trackSource);
 
-export function setSubtitle(data, name, filename, saved) {
-  caption = data ? { data, name, filename } : null;
-  subtitle = data;
+export function setSubtitle(next, saved) {
+  caption = next;
+  const { data, name, filename, source } = caption || {};
   delay = saved?.delay ?? 0;
+  trackSource.hidden = !caption;
+  trackSource.textContent = source || "";
+  trackSource.dataset.source = source || "";
   $("trackName").textContent = name || "No subtitle selected";
   $("trackName").title = name || "";
   $("sync").hidden = !data;
@@ -287,7 +294,7 @@ $("switchMode").onclick = () => {
   switchMode();
 };
 $("captions").onclick = () => {
-  if (subtitle) showCaptions(track.mode !== "showing");
+  if (caption) showCaptions(track.mode !== "showing");
   else $("subtitle").click();
 };
 $("earlier").onclick = () => {

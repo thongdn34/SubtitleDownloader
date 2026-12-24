@@ -99,6 +99,7 @@ def test_resume_local_caption_and_remove_history(page, browse):
     page.click("#captions")
     reopen(page)
     assert page.inner_text("#trackName") == "timing.srt"
+    assert page.inner_text("#trackSource") == "Local"
     assert page.inner_text("#delay") == "0.1s"
     assert page.get_attribute("#captions", "aria-pressed") == "false"
     page.click('nav a[href="/home"]')
@@ -106,6 +107,72 @@ def test_resume_local_caption_and_remove_history(page, browse):
     page.click("#confirmRemoval")
     playwright.expect(page.locator("#libraryTitle")).to_have_text("Sample movies")
     assert SAMPLE.exists()
+
+
+def test_subtitle_source_and_result_icons(page):
+    name = "Identical.release.name." + "long." * 20 + "srt"
+    files = [
+        {"id": 11, "name": name, "downloads": 5},
+        {"id": 22, "name": name, "downloads": 20},
+        {"id": 33, "name": "Other.srt", "downloads": 10},
+    ]
+    downloads = []
+
+    def download(route):
+        downloads.append(route.request.post_data_json["id"])
+        route.fulfill(json={"cues": [[0, 3, "Test"]], "srt": "Test"})
+
+    page.route("**/api/search", lambda route: route.fulfill(json={"files": files}))
+    page.route("**/api/download", download)
+
+    def search():
+        page.click("#search")
+        page.fill("#secret", "test-key")
+        page.click("#apply")
+        playwright.expect(page.locator(".result")).to_have_count(3)
+
+    def icons():
+        return page.locator(".result > svg use").evaluate_all(
+            "nodes => nodes.map(node => node.getAttribute('href').split('#')[1])"
+        )
+
+    page.set_input_files("#movies", SAMPLE)
+    page.wait_for_selector("#availability")
+    source = page.locator("#trackSource")
+    playwright.expect(source).to_be_hidden()
+    search()
+    assert icons() == ["play", "play", "play"]
+    page.locator(".result").nth(1).click()
+    playwright.expect(source).to_have_text("OpenSubtitles")
+    assert icons() == ["play", "circle-check", "play"]
+    page.select_option("#sort", "downloads")
+    assert icons() == ["circle-check", "play", "play"]
+    page.reload()
+    playwright.expect(source).to_have_text("OpenSubtitles")
+    search()
+    assert icons() == ["play", "circle-check", "play"]
+    for width in [320, 390, 820, 1280]:
+        page.set_viewport_size({"width": width, "height": 850})
+        assert page.locator(".track").evaluate(
+            "bar => bar.scrollWidth <= bar.clientWidth"
+        )
+    page.set_input_files(
+        "#subtitle",
+        {
+            "name": name,
+            "mimeType": "text/plain",
+            "buffer": b"1\n00:00:00,100 --> 00:00:06,000\nFrom disk\n",
+        },
+    )
+    playwright.expect(source).to_have_text("Local")
+    assert icons() == ["play", "check", "play"]
+    assert page.locator('.result[aria-pressed="true"]').count() == 0
+    page.locator(".result").nth(1).click()
+    playwright.expect(source).to_have_text("OpenSubtitles")
+    assert downloads == [22]
+    page.click("#remove")
+    playwright.expect(source).to_be_hidden()
+    assert icons() == ["play", "check", "play"]
 
 
 def test_resume_without_stremio(page, monkeypatch):
