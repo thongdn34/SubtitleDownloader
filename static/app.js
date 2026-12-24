@@ -1,0 +1,752 @@
+import { $, setIcon, setMovie, setSubtitle } from "./player.js";
+import { toggleMenu } from "./landing.js";
+import {
+  availability,
+  checkpoint,
+  forget,
+  initLibrary,
+  persist,
+  recordFor,
+  renderLibrary,
+  restore,
+  stopWatching,
+  watch,
+} from "./library.js";
+
+let auth = { key: "" };
+let movie, chosen, query, pendingOpen, afterKey;
+let results = [];
+let generation = 0;
+let requestId = 0;
+let selection = 0;
+let streaming = false;
+const cache = new Map();
+
+function message(
+  text = "",
+  id = $("sourceDialog").open ? "sourceError" : "error",
+) {
+  $(id).textContent = text;
+  $(id).hidden = !text;
+}
+
+async function post(endpoint, data) {
+  const binary = data instanceof File;
+  const response = await fetch("/api/" + endpoint, {
+    method: "POST",
+    headers: {
+      "X-Subframe": "1",
+      "Content-Type": binary ? "application/octet-stream" : "application/json",
+    },
+    body: binary ? data : JSON.stringify(data),
+  });
+  if (response.status === 413) throw Error("Choose a subtitle under 4 MB.");
+  if (!response.headers.get("Content-Type")?.includes("application/json"))
+    throw Error("Restart the local server and try again.");
+  const result = await response.json();
+  if (!response.ok) {
+    const error = Error(result.error);
+    error.status = response.status;
+    throw error;
+  }
+  return result;
+}
+
+function keyDialog(next, error) {
+  afterKey = next;
+  $("secret").value = auth.key;
+  $("clear").hidden = !auth.key;
+  $("apply").textContent = next ? "Use key and continue" : "Use key";
+  message(error, "keyError");
+  $("credentials").showModal();
+  $("secret").focus();
+}
+
+function changeAuth(next) {
+  auth = next;
+  const dot = $("key").querySelector("i");
+  dot.classList.toggle("ready", Boolean(auth.key));
+  dot.title = auth.token
+    ? "Signed in"
+    : auth.key
+      ? "Key set for this tab"
+      : "No key set";
+  $("key").querySelector("span").textContent = auth.token
+    ? "Signed in"
+    : "API key";
+}
+
+$("key").onclick = () => keyDialog();
+$("help").onclick = () => $("guide").showModal();
+document.querySelectorAll(".close").forEach((button) => {
+  button.onclick = () => button.closest("dialog").close();
+});
+$("credentials").onclose = () => {
+  $("settings").reset();
+  $("settings").querySelector("details").open = false;
+  afterKey = null;
+};
+$("settings").onsubmit = async (event) => {
+  event.preventDefault();
+  const key = $("secret").value.trim();
+  if (!key) return message("Enter your API key.", "keyError");
+  const username = $("username").value.trim();
+  const password = $("password").value;
+  $("apply").disabled = true;
+  try {
+    let token = auth.key === key ? auth.token : undefined;
+    if (username || password) {
+      const data = await post("login", { key, username, password });
+      token = data.token;
+    }
+    if (!$("credentials").open) return;
+    changeAuth({ key, token });
+    $("credentials").close();
+    message();
+    afterKey?.();
+  } catch (error) {
+    message(error.message, "keyError");
+  } finally {
+    $("apply").disabled = false;
+  }
+};
+$("clear").onclick = () => {
+  changeAuth({ key: "" });
+  $("credentials").close();
+};
+
+async function hashFile(file) {
+  if (!file || file.size < 65536) return "";
+  let hash = BigInt(file.size);
+  for (const start of [0, file.size - 65536]) {
+    const chunk = new DataView(
+      await file.slice(start, start + 65536).arrayBuffer(),
+    );
+    for (let i = 0; i < 65536; i += 8) hash += chunk.getBigUint64(i, true);
+  }
+  return BigInt.asUintN(64, hash).toString(16).padStart(16, "0");
+}
+
+function busy(value) {
+  $("search").disabled = $("more").disabled = value;
+  $("search").querySelector("span").textContent = value
+    ? "Searching…"
+    : "Search subtitles";
+  setIcon(
+    "search",
+    value ? "loader-circle" : "search",
+    value ? "Searching" : "Search subtitles",
+  );
+}
+
+function empty(title, detail) {
+  $("empty").hidden = false;
+  $("list").hidden = $("more").hidden = true;
+  $("empty").querySelector("h3").textContent = title;
+  $("empty").querySelector("p").textContent = detail;
+}
+
+function resetResults() {
+  requestId++;
+  results = [];
+  query = null;
+  busy(false);
+  $("count").textContent = "0";
+  $("list").replaceChildren();
+  empty(
+    "No subtitles yet",
+    streaming
+      ? "Load a Stremio stream and search for subtitles."
+      : "Choose a movie and search to see available subtitles here.",
+  );
+}
+
+function clearTrack() {
+  selection++;
+  chosen = null;
+  setSubtitle(null);
+}
+
+function clearMovie() {
+  stopWatching();
+  generation++;
+  pendingOpen = movie = null;
+  connecting(false);
+  clearTrack();
+  setMovie(null);
+  resetResults();
+  $("movieTitle").textContent = "Player";
+  message();
+}
+
+function loadAtPosition(data, entry) {
+  setMovie({
+    ...data,
+    position: entry.position,
+    duration: entry.duration,
+    compatible: entry.compatible,
+  });
+}
+
+function selectMovie(data, entry) {
+  if ($("sourceDialog").open) $("sourceDialog").close();
+  const url = "/player?id=" + encodeURIComponent(entry.id);
+  if (location.pathname + location.search !== url) {
+    history.pushState(null, "", url);
+  }
+  showPage(true);
+  movie = data;
+  movie.entry = entry;
+  $("movieTitle").textContent = entry.title;
+  loadAtPosition(data, entry);
+  if (entry.caption) {
+    const { data, name, filename } = entry.caption;
+    setSubtitle(data, name, filename, entry);
+  }
+  watch(entry, movie.file);
+  empty("Ready to search", "Search for subtitles in your selected language.");
+}
+
+function displayName(name) {
+  return (
+    name
+      .replace(/\.[^.]+$/, "")
+      .replace(/[._]+/g, " ")
+      .trim() || name
+  );
+}
+
+function sourceMode(stream) {
+  if (streaming === stream) return;
+  streaming = stream;
+  $("path").value = "";
+  $("streamTitle").value = "";
+  $("pathField").hidden = stream;
+  $("streamForm").hidden = $("titleField").hidden = !stream;
+  $("fileMode").setAttribute("aria-pressed", String(!stream));
+  $("streamMode").setAttribute("aria-pressed", String(stream));
+  clearMovie();
+  if (stream) $("streamUrl").focus();
+}
+
+function connecting(active) {
+  $("connect").disabled = active;
+  $("connect").querySelector("span").textContent = active
+    ? "Loading…"
+    : "Load stream";
+}
+
+function openStream(saved) {
+  if (movie || pendingOpen) return pendingOpen;
+  const url = $("streamUrl").value.trim();
+  if (!url) {
+    message("Paste a local Stremio stream link first.");
+    $("streamUrl").focus();
+    return;
+  }
+  const current = generation;
+  message();
+  connecting(true);
+  pendingOpen = post("stream", { url })
+    .then(async ({ id, name, title, size }) => {
+      if (generation !== current) return;
+      if (!$("streamTitle").value.trim()) $("streamTitle").value = title;
+      const entry =
+        saved ||
+        (await recordFor(url, title || displayName(name) || "Stremio stream"));
+      if (generation !== current) return;
+      Object.assign(entry, { link: url, name, size, kind: "stream" });
+      if (saved) $("streamTitle").value = entry.title;
+      selectMovie(
+        {
+          movie: id,
+          name: name || "Stream.mkv",
+          url: "/media/" + id,
+          stream: true,
+        },
+        entry,
+      );
+      if (!$("streamTitle").value.trim()) {
+        empty(
+          "Stream loaded",
+          "Enter a movie title above to search for subtitles.",
+        );
+        $("streamTitle").focus();
+      }
+    })
+    .catch((error) => {
+      if (generation === current) message(error.message);
+    })
+    .finally(() => {
+      if (generation === current) {
+        connecting(false);
+        pendingOpen = null;
+      }
+    });
+  return pendingOpen;
+}
+
+$("fileMode").onclick = () => sourceMode(false);
+$("streamMode").onclick = () => sourceMode(true);
+$("streamForm").onsubmit = (event) => {
+  event.preventDefault();
+  if (movie) {
+    clearMovie();
+    $("streamTitle").value = "";
+  }
+  openStream();
+};
+$("streamUrl").oninput = () => {
+  clearMovie();
+  $("streamTitle").value = "";
+};
+$("streamTitle").oninput = () => {
+  if (movie && $("streamTitle").value.trim()) {
+    movie.entry.title = $("streamTitle").value.trim();
+    $("movieTitle").textContent = movie.entry.title;
+    checkpoint();
+  }
+  message();
+  resetResults();
+};
+
+function openPath(saved) {
+  if (streaming) return;
+  if (movie || pendingOpen) return pendingOpen;
+  const path = $("path").value.trim();
+  if (!path) return;
+  const current = generation;
+  pendingOpen = post("open", { path })
+    .then(async ({ id, name }) => {
+      if (generation === current) {
+        message();
+        const source = path.replace(/^"|"$/g, "");
+        const entry = saved || (await recordFor(source, displayName(name)));
+        if (generation !== current) return;
+        Object.assign(entry, { path: source, kind: "path", name });
+        selectMovie({ movie: id, name, url: "/media/" + id }, entry);
+      }
+    })
+    .catch((error) => {
+      if (generation === current) message(error.message);
+    })
+    .finally(() => {
+      if (generation === current) pendingOpen = null;
+    });
+  return pendingOpen;
+}
+
+async function browse(file, saved) {
+  if (!file) return;
+  if (!/\.(mkv|mp4|avi|mov|wmv|webm|m4v)$/i.test(file.name))
+    return message("Choose a movie file.");
+  if (streaming) sourceMode(false);
+  else clearMovie();
+  $("path").value = file.name;
+  const source = JSON.stringify([file.name, file.size, file.lastModified]);
+  const current = generation;
+  const entry = saved || (await recordFor(source, displayName(file.name)));
+  if (current !== generation) return;
+  Object.assign(entry, { kind: "file", name: file.name });
+  selectMovie({ file, name: file.name, url: URL.createObjectURL(file) }, entry);
+}
+
+$("path").oninput = clearMovie;
+$("path").onchange = () => openPath();
+$("path").onpaste = (event) => {
+  const text = event.clipboardData?.getData("text/plain").trim();
+  if (/^http:\/\/(?:127\.0\.0\.1|localhost):11470\//i.test(text)) {
+    event.preventDefault();
+    sourceMode(true);
+    $("streamUrl").value = text;
+    openStream();
+  } else setTimeout(openPath, 0);
+};
+$("browse").onclick = () => $("movies").click();
+$("movies").onchange = (e) => {
+  browse(e.target.files[0]);
+  e.target.value = "";
+};
+$("language").onchange = () => {
+  message();
+  resetResults();
+};
+$("sort").onchange = render;
+
+function render() {
+  if (!results.length) return;
+  const order = [...results];
+  if ($("sort").value === "downloads")
+    order.sort((a, b) => b.downloads - a.downloads);
+  if ($("sort").value === "date")
+    order.sort((a, b) => b.date.localeCompare(a.date));
+  $("list").replaceChildren();
+  $("count").textContent = results.length;
+  $("more").hidden = !query?.more;
+  $("empty").hidden = true;
+  $("list").hidden = false;
+  for (const file of order) {
+    const row = document.createElement("button");
+    row.className = "result";
+    row.setAttribute("aria-pressed", String(chosen === file.id));
+    row.title = "Preview " + file.name;
+    row.innerHTML =
+      '<div><strong></strong><small><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#download"></use></svg></small></div><svg class="icon" aria-hidden="true"><use></use></svg>';
+    row.querySelector("strong").textContent = file.name;
+    row
+      .querySelector("small")
+      .append(
+        [
+          Number(file.downloads).toLocaleString(),
+          file.match && "Hash match",
+          file.trusted && "Trusted",
+          file.hi && "HI",
+          file.uploader,
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      );
+    row
+      .querySelector(":scope > svg use")
+      .setAttribute(
+        "href",
+        "/static/icons.svg#" + (chosen === file.id ? "circle-check" : "play"),
+      );
+    row.onclick = () => preview(file, row);
+    $("list").append(row);
+  }
+}
+
+async function search(more = false) {
+  const current = generation;
+  await (streaming ? openStream() : openPath());
+  if (current !== generation || $("search").disabled) return;
+  if (!movie) {
+    if (!streaming && !$("path").value.trim()) {
+      message("Browse for a movie or paste its full path first.");
+      $("path").focus();
+    }
+    return;
+  }
+  const title = $("streamTitle").value.trim();
+  if (streaming && !title) {
+    message("Enter a movie title to search for stream subtitles.");
+    $("streamTitle").focus();
+    return;
+  }
+  if (!auth.key) return keyDialog(() => search(more));
+  message();
+  if (!more) {
+    resetResults();
+    empty("Searching OpenSubtitles…", "Looking for a match for your movie.");
+  }
+  const id = ++requestId;
+  busy(true);
+  try {
+    const source = movie.movie
+      ? { movie: movie.movie }
+      : { name: movie.name, hash: await hashFile(movie.file) };
+    if (streaming) source.title = title;
+    if (id !== requestId) return;
+    const page = more ? query.page + 1 : 1;
+    const data = await post("search", {
+      ...auth,
+      ...source,
+      language: $("language").value,
+      page,
+      method: query?.method,
+    });
+    if (id !== requestId) return;
+    query = { page, method: data.method, more: data.more };
+    const seen = new Set(results.map((item) => item.id));
+    results.push(...data.files.filter((item) => !seen.has(item.id)));
+    if (!results.length)
+      empty(
+        "No matches found",
+        streaming
+          ? "Try changing the movie title or language."
+          : "Try another language or a more descriptive movie filename.",
+      );
+    else render();
+  } catch (error) {
+    if (id !== requestId) return;
+    if (!more)
+      empty("Search unavailable", "Check the message above and try again.");
+    if (error.status === 401) keyDialog(() => search(more), error.message);
+    else message(error.message);
+  } finally {
+    if (id === requestId) busy(false);
+  }
+}
+
+$("find").onsubmit = (event) => {
+  event.preventDefault();
+  search();
+};
+$("more").onclick = () => search(true);
+
+async function preview(file, row) {
+  const id = ++selection;
+  message();
+  if (!cache.has(file.id)) {
+    if (!auth.key) return keyDialog(() => preview(file, row));
+    cache.set(file.id, post("download", { ...auth, id: file.id }));
+    if (cache.size > 20) cache.delete(cache.keys().next().value);
+  }
+  row.disabled = true;
+  row.querySelector("small").textContent = "Loading subtitle…";
+  try {
+    const data = await cache.get(file.id);
+    if (id !== selection) return;
+    chosen = file.id;
+    const stem = movie.stream
+      ? $("streamTitle").value.trim()
+      : movie.name.replace(/\.[^.]+$/, "");
+    const filename =
+      stem.replace(/[<>:"/\\|?*]/g, "_") +
+      "." +
+      (file.language || $("language").value) +
+      ".srt";
+    setSubtitle(data, file.name, filename);
+    checkpoint();
+  } catch (error) {
+    cache.delete(file.id);
+    if (id !== selection) return;
+    if (error.status === 401)
+      keyDialog(() => preview(file, row), error.message);
+    else message(error.message);
+  } finally {
+    if (results.length) render();
+  }
+}
+
+async function loadLocal(file) {
+  if (!file) return;
+  const id = ++selection;
+  message();
+  try {
+    if (file.size > 4 * 1024 * 1024)
+      throw Error("Choose a subtitle under 4 MB.");
+    const data = await post("local", file);
+    if (id !== selection) return;
+    chosen = null;
+    setSubtitle(data, file.name);
+    checkpoint();
+    if (results.length) render();
+  } catch (error) {
+    if (id === selection) message(error.message);
+  }
+}
+
+$("remove").onclick = () => {
+  clearTrack();
+  if (results.length) render();
+};
+$("load").onclick = () => $("subtitle").click();
+$("subtitle").onchange = (event) => {
+  loadLocal(event.target.files[0]);
+  event.target.value = "";
+};
+document.ondragover = (event) => {
+  if (!event.dataTransfer.types.includes("Files")) return;
+  event.preventDefault();
+  document.body.classList.add("drag");
+};
+document.ondragleave = (event) => {
+  if (!event.relatedTarget) document.body.classList.remove("drag");
+};
+document.ondrop = (event) => {
+  event.preventDefault();
+  document.body.classList.remove("drag");
+  const file = event.dataTransfer.files[0];
+  if (/\.(vtt|srt|ass|ssa)$/i.test(file?.name)) {
+    if (!movie) return message("Open a movie before dropping subtitles.");
+    loadLocal(file);
+  } else browse(file);
+};
+
+function showPage(player) {
+  $("homePage").hidden = player;
+  $("playerPage").hidden = !player;
+  document.title = "Subframe · " + (player ? "Player" : "Home");
+  document.querySelectorAll("nav a").forEach((link) => {
+    const active =
+      link.pathname === location.pathname && link.hash === location.hash;
+    if (active) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  });
+  if (!player) renderLibrary();
+  const anchor =
+    location.hash && document.getElementById(location.hash.slice(1));
+  if (anchor && $("homePage").contains(anchor)) anchor.scrollIntoView();
+  else window.scrollTo({ top: 0, behavior: "instant" });
+}
+
+async function route() {
+  toggleMenu(false);
+  const player = location.pathname === "/player";
+  const id = new URLSearchParams(location.search).get("id");
+  if (player && movie && (!id || movie.entry.id === id)) {
+    history.replaceState(null, "", "/player?id=" + movie.entry.id);
+    showPage(true);
+    return;
+  }
+  clearMovie();
+  sourceMode(false);
+  $("path").value = $("streamUrl").value = "";
+  showPage(player);
+  if (!player || !id) return;
+  const current = generation;
+  try {
+    const saved = await restore(id);
+    if (current !== generation) return;
+    if (!saved)
+      throw Error(
+        "Movie no longer in history. Open a file or stream to continue.",
+      );
+    const { file, entry } = saved;
+    if (entry.sample) {
+      const name = entry.title + ".mp4";
+      $("path").value = name;
+      selectMovie({ name, url: "/static/samples/" + entry.id + ".mp4" }, entry);
+    } else if (entry.path) {
+      $("path").value = entry.path;
+      await openPath(entry);
+    } else if (entry.link) {
+      sourceMode(true);
+      $("streamUrl").value = entry.link;
+      $("streamTitle").value = entry.title;
+      if (!entry.key) return openStream(entry);
+      const token = generation;
+      try {
+        const data = await post("offline/open", { key: entry.key });
+        if (token !== generation) return;
+        selectMovie(
+          { movie: data.id, name: entry.name, url: "/media/" + data.id },
+          entry,
+        );
+      } catch (error) {
+        if (token !== generation) return;
+        if (error.status === 404) {
+          delete entry.key;
+          await persist(entry);
+        }
+        message(error.message);
+      }
+    } else if (file) browse(file, entry);
+    else
+      throw Error(
+        "This video is no longer in browser storage. Browse for the original file.",
+      );
+  } catch (error) {
+    if (current === generation) message(error.message);
+  }
+}
+
+$("openFile").onclick = () => $("movies").click();
+function sourceDialog(stream) {
+  $("sourceLabel").textContent = stream ? "Stremio link" : "Open by file path";
+  $("sourceHint").textContent = stream
+    ? "Paste the stream link from Stremio desktop"
+    : "Paste the full path to your movie";
+  $("sourceValue").placeholder = stream
+    ? "http://127.0.0.1:11470/…"
+    : "C:\\Movies\\Film.mp4";
+  $("sourceValue").value = "";
+  $("sourceDialog").showModal();
+  sourceMode(stream);
+  message();
+  $("sourceValue").focus();
+}
+
+$("fromPath").onclick = () => sourceDialog(false);
+$("fromStream").onclick = () => sourceDialog(true);
+$("sourceDialog").onclose = () => {
+  if ($("playerPage").hidden) clearMovie();
+  $("openSource").disabled = false;
+};
+$("sourceForm").onsubmit = async (event) => {
+  event.preventDefault();
+  const value = $("sourceValue").value.trim();
+  if (!value) return message("Enter a movie path or Stremio link.");
+  $("openSource").disabled = true;
+  if (streaming) $("streamUrl").value = value;
+  else $("path").value = value;
+  await (streaming ? openStream() : openPath());
+  $("openSource").disabled = false;
+};
+
+$("saveOffline").onclick = async () => {
+  const { entry, movie: id } = movie;
+  if (entry.saving || entry.key) return;
+  const size = (entry.size / 1024 ** 3).toFixed(2);
+  if (!entry.size)
+    return message("Stremio did not provide a size. Try a different stream.");
+  if (
+    !window.confirm(
+      "Save a " +
+        size +
+        " GiB copy on this computer for offline playback? Keep this tab open until it finishes.",
+    )
+  )
+    return;
+  message();
+  entry.saving = true;
+  availability(entry);
+  try {
+    const result = await post("offline/save", { movie: id });
+    entry.key = result.key;
+    await persist(entry);
+    // Switch the active player to disk before the user disconnects Stremio.
+    if (movie?.entry === entry && movie.stream) {
+      const local = await post("offline/open", { key: entry.key });
+      if (movie?.entry === entry && movie.stream) {
+        const playing = !$("video").paused;
+        checkpoint();
+        movie.movie = local.id;
+        movie.url = "/media/" + local.id;
+        movie.stream = false;
+        loadAtPosition(movie, entry);
+        if (playing) $("play").click();
+      }
+    }
+  } catch (error) {
+    message(error.message);
+  } finally {
+    entry.saving = false;
+    availability(entry);
+    renderLibrary();
+  }
+};
+
+$("moviesGrid").addEventListener("forget", async ({ detail: entry }) => {
+  message();
+  if (entry.saving)
+    return message("Wait for the offline copy to finish saving first.");
+  try {
+    if (entry.key) await post("offline/remove", { key: entry.key });
+    await forget(entry);
+  } catch (error) {
+    message(error.message);
+  }
+});
+
+document.addEventListener("click", (event) => {
+  const link = event.target.closest("a[data-route]");
+  if (
+    !link ||
+    event.button ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.shiftKey ||
+    event.altKey
+  )
+    return;
+  event.preventDefault();
+  if (link.href !== location.href) history.pushState(null, "", link.href);
+  route();
+});
+
+window.addEventListener("popstate", route);
+await initLibrary();
+route();

@@ -1,0 +1,218 @@
+{% macro icon(name) -%}
+<svg aria-hidden="true" class="icon"><use href="/static/icons.svg#{{name}}"></use></svg>
+{%- endmacro %}
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Subframe · {{ "Player" if request.path == "/player" else "Home" }}</title>
+    <script src="/static/theme.js"></script>
+    <link rel="icon" href="/static/mark.svg">
+    <link rel="stylesheet" href="/static/style.css">
+    <link rel="stylesheet" href="/static/home.css">
+    <script type="module" src="/static/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap nav">
+        <a class="brand" href="/"><img alt="" src="/static/mark.svg" width="36" height="36">Subframe</a>
+        <nav>
+          <a href="/home" data-route>{{icon("house")}}Home</a>
+          <a href="/player" data-route>{{icon("monitor-play")}}Player</a>
+          <a href="/home#features" data-route>Features</a>
+        </nav>
+        <div class="appearance">
+          <button id="theme" aria-label="Choose theme" aria-expanded="false">{{icon("moon")}}{{icon("chevron-down")}}</button>
+          <div id="themeOptions" class="panel" hidden>
+            {% for mode,symbol in [("Dark","moon"),("Light","sun"),("System","monitor")] %}
+            <button data-mode="{{mode|lower}}">{{icon(symbol)}}{{mode}}</button>
+            {% endfor %}
+          </div>
+        </div>
+        <button class="outlined" id="key">{{icon("key-round")}}<span>API key</span><i class="dot" title="No key set"></i></button>
+        <button id="menu" aria-label="Toggle navigation" aria-expanded="false">{{icon("menu")}}</button>
+      </div>
+    </header>
+    <main class="wrap">
+      <p id="error" role="alert" hidden></p>
+      {% include "home.html" %}
+      <div id="playerPage" {% if request.path != "/player" %}hidden{% endif %}>
+        <div class="finder-heading">
+          <h1 id="movieTitle">Player</h1>
+          <div class="sources" role="group" aria-label="Video source">
+            <button id="fileMode" aria-pressed="true">{{icon("file-video")}}Local file</button>
+            <button id="streamMode" aria-pressed="false">{{icon("radio")}}Stream</button>
+          </div>
+        </div>
+        <form id="streamForm" hidden>
+          <label class="field">
+            {{icon("radio")}}
+            <input id="streamUrl" type="url" aria-label="Stremio stream link" placeholder="Paste a Stremio stream link" autocomplete="off" spellcheck="false" required>
+          </label>
+          <button id="connect" class="outlined">{{icon("play")}}<span>Load stream</span></button>
+        </form>
+        <form id="find">
+          <label id="pathField" class="path field">
+            {{icon("file-video")}}
+            <input id="path" aria-label="Movie file path" placeholder="Paste a movie file path or browse…" autocomplete="off" spellcheck="false">
+            <button type="button" id="browse">{{icon("folder-open")}}Browse</button>
+          </label>
+          <label id="titleField" class="field" hidden>
+            {{icon("film")}}
+            <input id="streamTitle" aria-label="Movie title for subtitle search" placeholder="Movie title · detected on load" maxlength="250" autocomplete="off">
+          </label>
+          <label class="field language">
+            {{icon("languages")}}
+            <select id="language" aria-label="Subtitle language">
+              {% for code, label in languages.items() %}
+              <option value="{{code}}" {% if code == default %}selected{% endif %}>{{label}}</option>
+              {% endfor %}
+            </select>
+            {{icon("chevron-down")}}
+          </label>
+          <button class="primary" id="search">{{icon("search")}}<span>Search subtitles</span></button>
+        </form>
+        <input type="file" id="movies" accept=".mkv,.mp4,.avi,.mov,.wmv,.webm,.m4v" hidden>
+        <div id="availability" hidden>
+          <span id="offlineStatus" role="status"></span>
+          <button id="saveOffline" class="outlined" hidden>{{icon("download")}}Save offline</button>
+        </div>
+        <div class="workspace">
+          <section class="panel preview">
+            <div class="bar">
+              <h2>{{icon("monitor-play")}}Player</h2>
+              <button id="mode" title="Playback settings"><i class="dot ready"></i><span>Local playback</span>{{icon("chevron-down")}}</button>
+            </div>
+            <div class="screen" id="screen">
+              <video id="video" playsinline preload="metadata"></video>
+              <button class="bigplay" id="bigplay" aria-label="Choose movie to play">{{icon("play")}}</button>
+              <div id="videoError" hidden></div>
+              <div class="controls" id="controls">
+                <input id="seek" type="range" aria-label="Seek" step="0.01" min="0" max="1" value="0" disabled>
+                <div class="buttons">
+                  <button id="play" aria-label="Play">{{icon("play")}}</button>
+                  <button id="mute" aria-label="Mute">{{icon("volume-2")}}</button>
+                  <span id="time">0:00 / 0:00</span>
+                  <button id="captions" aria-label="Toggle captions" aria-pressed="false">{{icon("closed-caption")}}</button>
+                  <button id="full" aria-label="Fullscreen">{{icon("maximize")}}</button>
+                </div>
+              </div>
+            </div>
+            <div class="track bar">
+              {{icon("captions")}}<span id="trackName">No subtitle selected</span>
+              <a id="save" hidden download aria-label="Download subtitle" title="Download SRT">{{icon("download")}}</a>
+              <button id="load">{{icon("upload")}}Load subtitle</button>
+              <input type="file" id="subtitle" accept=".srt,.vtt,.ass,.ssa" hidden>
+            </div>
+            <div id="sync" class="bar" hidden>
+              <span>Subtitle delay</span>
+              <button id="earlier" aria-label="Show earlier">{{icon("minus")}}</button><output id="delay">0.0s</output>
+              <button id="later" aria-label="Show later">{{icon("plus")}}</button>
+              <button id="reset" aria-label="Reset delay">{{icon("rotate-ccw")}}</button>
+              <button id="remove">Remove</button>
+            </div>
+          </section>
+          <section class="panel results">
+            <div class="bar">
+              <h2>{{icon("captions")}}Subtitles<span id="count">0</span></h2>
+              <label class="sort">{{icon("arrow-down-wide-narrow")}}
+                <select id="sort" aria-label="Sort subtitles">
+                  <option value="match">Best match</option>
+                  <option value="downloads">Downloads</option>
+                  <option value="date">Newest</option>
+                </select>
+                {{icon("chevron-down")}}
+              </label>
+            </div>
+            <div id="resultBody">
+              <div class="empty" id="empty" role="status">
+                <img src="/static/empty.svg" alt="" width="156" height="122">
+                <h3>No subtitles yet</h3>
+                <p>Choose a movie and search to see<br>available subtitles here.</p>
+              </div>
+              <div id="list" hidden></div>
+              <button id="more" hidden>Load more</button>
+            </div>
+          </section>
+        </div>
+      </div>
+      <footer>
+        <span>{{icon("shield-check")}}Subframe never uploads your video.</span>
+        <a href="https://www.opensubtitles.com/" target="_blank" rel="noopener noreferrer">Powered by OpenSubtitles {{icon("arrow-up-right")}}</a>
+      </footer>
+    </main>
+    <button id="chat" aria-label="Chat help" aria-expanded="false">{{icon("message-circle-more")}}</button>
+    <aside id="assistant" class="panel" aria-label="Local help chat" hidden>
+      <div class="bar"><h2>Subframe help</h2><button id="dismissChat" aria-label="Close help">{{icon("x")}}</button></div>
+      <div id="messages" role="log"><p>Hi! I’m an offline guide. Ask me about subtitles, streams, or saving movies.</p></div>
+      <div class="help-actions">
+        <button id="help">{{icon("circle-help")}}How it works</button>
+        {% if chat_url.startswith("https://") %}
+          <a href="{{chat_url}}" target="_blank" rel="noopener noreferrer">Live chat {{icon("arrow-up-right")}}</a>
+        {% endif %}
+      </div>
+      <form id="ask" class="field">
+        <input id="question" aria-label="Question" placeholder="Ask a question…" maxlength="300" required autocomplete="off">
+        <button aria-label="Send">{{icon("arrow-right")}}</button>
+      </form>
+    </aside>
+    <dialog id="sourceDialog" aria-labelledby="sourceLabel">
+      <form id="sourceForm">
+        <div class="bar"><h2 id="sourceLabel"></h2><button type="button" class="close" aria-label="Close">{{icon("x")}}</button></div>
+        <label><span id="sourceHint"></span><input id="sourceValue" autocomplete="off" required spellcheck="false"></label>
+        <p id="sourceError" role="alert" hidden></p>
+        <button class="primary" id="openSource">{{icon("play")}}Open in player</button>
+      </form>
+    </dialog>
+    <dialog id="forget" aria-labelledby="forgetTitle">
+      <h2 id="forgetTitle">Remove from history?</h2>
+      <p>This removes the thumbnail, progress, saved subtitles and offline copy. Your original file stays untouched.</p>
+      <div class="actions"><button class="close">Cancel</button><button class="primary" id="confirmRemoval">Remove</button></div>
+    </dialog>
+    <dialog id="credentials" aria-labelledby="keyTitle">
+      <form id="settings" autocomplete="off">
+        <div class="bar">
+          <h2 id="keyTitle">{{icon("key-round")}}OpenSubtitles API key</h2>
+          <button type="button" class="close" aria-label="Close">{{icon("x")}}</button>
+        </div>
+        <p>Your key stays in memory until you refresh or close this tab. It’s sent to OpenSubtitles when you use the service.</p>
+        <label>API key<input required id="secret" type="password" placeholder="Enter your API key" autocomplete="off"></label>
+        <a href="https://www.opensubtitles.com/en/consumers" target="_blank" rel="noopener noreferrer">Get an API key {{icon("arrow-up-right")}}</a>
+        <details>
+          <summary>OpenSubtitles account (optional)</summary>
+          <p>Sign in for your account’s download quota or if a download requires authentication.</p>
+          <label>Username<input id="username" autocomplete="off"></label>
+          <label>Password<input id="password" type="password" autocomplete="off"></label>
+        </details>
+        <p id="keyError" role="alert" hidden></p>
+        <div class="actions">
+          <button type="button" id="clear">Clear key</button>
+          <button id="apply" class="primary">Use key</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="guide" aria-labelledby="helpTitle">
+      <div class="bar">
+        <h2 id="helpTitle">How it works</h2>
+        <button class="close" aria-label="Close">{{icon("x")}}</button>
+      </div>
+      <ol>
+        <li>Browse for a local video or paste a movie path. For Stremio, choose Stream, paste the local stream link and select Load stream. Keep Stremio running.</li>
+        <li>Press play to check the video. You can edit a stream’s detected movie title before searching.</li>
+        <li>Enter your OpenSubtitles API key, choose a language and search. Only the movie hash or a title derived from the filename is shared for matching.</li>
+        <li>Choose a result to preview it. Each new preview uses a download from your quota. Save the SRT with the download button, or adjust timing for playback.</li>
+      </ol>
+      <p>To resume offline, choose a thumbnail on Home. Pasted files must stay in place. Browsed files use browser storage. For streams, select Save offline and wait until the copy is ready.</p>
+      <p>Use Load subtitle to try your own subtitle file. For missing audio or unsupported video, open the playback menu above the movie and try compatibility mode.</p>
+    </dialog>
+    <dialog id="playback" aria-labelledby="modeTitle">
+      <div class="bar">
+        <h2 id="modeTitle">Local playback</h2>
+        <button class="close" aria-label="Close">{{icon("x")}}</button>
+      </div>
+      <p>Compatibility mode uses FFmpeg on this computer to play unsupported video or audio formats. Load a Stremio stream or paste a full movie path to use it.</p>
+      <button id="switchMode" class="primary">Use compatibility mode</button>
+    </dialog>
+  </body>
+</html>

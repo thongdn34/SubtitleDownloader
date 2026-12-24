@@ -1,0 +1,102 @@
+<div id="homePage" {% if request.path != "/home" %}hidden{% endif %}>
+  <section class="hero" aria-labelledby="headline">
+    <h1 id="headline">Your movies.<br><em>Perfect subtitles.</em></h1>
+    <p>Find subtitles, fine-tune timing, and watch offline.</p>
+    <div class="hero-actions">
+      <div class="split">
+        <button id="openFile">{{icon("folder-open")}}Open movie</button>
+        <button id="fromPath" aria-label="Open by file path" title="Open by file path">{{icon("chevron-down")}}</button>
+      </div>
+      <button id="fromStream">{{icon("link-2")}}Stremio link</button>
+    </div>
+    <small>or drag and drop a video anywhere</small>
+  </section>
+
+  <section id="library" aria-labelledby="libraryTitle">
+    <div class="section-heading">
+      <h2>{{icon("history")}}<span id="libraryTitle">Continue watching</span></h2>
+      <div class="view-options">
+        <button id="sampleToggle" hidden>Samples</button>
+        <button id="offlineOnly" hidden aria-pressed="false" aria-label="Offline only">{{icon("wifi-off")}}Offline</button>
+        <div class="sources" role="group" aria-label="Library layout">
+          <button id="gridView" aria-label="Grid view" aria-pressed="true">{{icon("layout-grid")}}</button>
+          <button id="listView" aria-label="List view" aria-pressed="false">{{icon("list")}}</button>
+        </div>
+      </div>
+    </div>
+    <div id="moviesGrid" class="movies-grid"></div>
+    <p id="noOffline" hidden>No offline movies yet. Open a local video or choose Save offline while streaming.</p>
+    <button id="expandHistory" class="outlined" hidden>Show all</button>
+    <template id="tile">
+      <article class="movie-card">
+        <a>
+          <div class="still">
+            <img alt="">
+            <span class="tile-play">{{icon("play")}}</span>
+            <span class="runtime"></span>
+            <progress max="1" aria-label="Watch progress"></progress>
+          </div>
+          <div class="caption">
+            <h3></h3>
+            <span>{{icon("hard-drive")}}<small></small></span>
+          </div>
+        </a>
+        <button title="Remove from history">{{icon("trash-2")}}</button>
+      </article>
+    </template>
+  </section>
+
+  <section id="features" class="landing">
+    <div class="section-heading">
+      <h2>Features</h2>
+      <div class="sources" role="group" aria-label="Features" data-choice="features">
+        <button aria-pressed="true">Playback</button>
+        <button aria-pressed="false">Subtitles</button>
+        <button aria-pressed="false">Offline</button>
+      </div>
+    </div>
+    {% set features = [
+      [("folder-open","Local video","Browse or drop a movie, or paste a full file path for FFmpeg support."),("radio","Stremio streams","Play a stream from the Stremio desktop app using its local link."),("history","Watch history","Pick up where you left off with a thumbnail and saved playback position.")],
+      [("search","Find a match","Use your OpenSubtitles key to search by movie hash or title."),("file-text","Load your own","Bring an SRT, VTT, ASS or SSA file and preview it alongside your movie."),("clock-3","Adjust timing","Shift captions by a tenth of a second at a time. Your original file stays intact.")],
+      [("hard-drive","Keep movies local","Pasted paths use the original video. Browsed movies use browser storage when available."),("download","Save a stream","Choose Save offline in Player while Stremio is running to keep a copy on this computer."),("captions","Keep your captions","Reopen a movie with the same subtitle track and timing, even without internet.")]
+    ] %}
+    {% for group in features %}
+      <div class="cards" data-panel="features" {% if not loop.first %}hidden{% endif %}>
+        {% for symbol, title, body in group %}
+          <article class="panel"><div class="glyph">{{icon(symbol)}}</div><h3>{{title}}</h3><p>{{body}}</p></article>
+        {% endfor %}
+      </div>
+    {% endfor %}
+  </section>
+
+  <section class="landing" id="stories">
+    <div class="section-heading"><h2>Viewer stories</h2><span>Illustrative examples</span></div>
+    <div class="cards">
+      {% for quote, translation in [
+        ("I load the SRT, nudge the timing twice, and the dialogue lines up.", "Tôi mở tệp SRT, chỉnh thời gian hai lần là lời thoại khớp ngay."),
+        ("I can finish a movie on the train, even when the signal drops.", "Tôi có thể xem hết phim trên tàu ngay cả khi mất sóng."),
+        ("I use the thumbnails to find the episode I left halfway through.", "Tôi dùng hình thu nhỏ để tìm tập phim đang xem dở."),
+        ("My local video stays on my computer while I look for captions.", "Video vẫn ở trên máy của tôi khi tôi tìm phụ đề."),
+        ("I can check a subtitle before saving the file.", "Tôi có thể xem thử phụ đề trước khi lưu tệp."),
+        ("I switch from a Stremio link to a local file in the same player.", "Tôi chuyển từ liên kết Stremio sang tệp trên máy trong cùng một trình phát."),
+        ("I can watch with my own captions without setting up an account.", "Tôi có thể xem phim với phụ đề của mình mà không cần tài khoản.")
+      ] %}
+        <article class="panel quote" {% if loop.index > 3 %}hidden{% endif %}>
+          <p>“{{quote}}”</p><p lang="vi" hidden>“{{translation}}”</p>
+          <button>{{icon("languages")}}<span>Tiếng Việt</span></button>
+        </article>
+      {% endfor %}
+    </div>
+    <button id="moreQuotes" aria-expanded="false">View 4 more quotes</button>
+  </section>
+
+  <section class="landing" id="open-source">
+    <div class="section-heading"><h2>Open source</h2></div>
+    <p>Built with Flask, FFmpeg, and pysubs2. Explore the software behind Subframe.</p>
+    <div class="credits">
+      {% for name, url in [("Flask","https://github.com/pallets/flask"),("FFmpeg","https://ffmpeg.org/"),("pysubs2","https://github.com/tkarabela/pysubs2"),("Lucide","/static/LUCIDE-LICENSE.txt"),("Inter","/static/INTER-LICENSE.txt")] %}
+        <a href="{{url}}" target="_blank" rel="noopener noreferrer">{{name}}{{icon("arrow-up-right")}}</a>
+      {% endfor %}
+    </div>
+  </section>
+</div>

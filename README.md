@@ -1,0 +1,75 @@
+# Subframe
+
+Subframe runs on your computer and previews local movies with subtitles from OpenSubtitles.com. It shares the movie hash, filename cleanup and ranking functions with the existing command-line downloader. The two tools can run independently.
+
+## Start on Windows
+
+Double-click **Start Subframe.bat**. The launcher uses Python (tested with 3.12), creates a virtual environment if needed, installs the dependencies and opens [Subframe](http://127.0.0.1:8765/). Keep the server running while you use the page. Press Ctrl+C in its terminal to stop it.
+
+For manual setup, run these commands in PowerShell in the project directory.
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe app.py --open
+```
+
+If another application uses port 8765, add `--port 8766` to the last command.
+When updating from a running older version, stop that server with Ctrl+C before relaunching. Keep the same browser profile, hostname and port to see your saved library.
+
+## Home and offline playback
+
+Subframe opens on [How it works](http://127.0.0.1:8765/). Select [Home](http://127.0.0.1:8765/home) to browse your library or [Open Player](http://127.0.0.1:8765/player) to go straight to playback. The Subframe logo returns to the introduction.
+
+On Home, use **Open movie** to browse, its arrow to paste a path, or **Stremio link** to load a stream. Four short, silent sample videos include timed English captions. Click any thumbnail to open Player. After opening a movie, use **Continue watching** to resume or **Samples** to return to the clips.
+
+Keep Subframe running on this computer. Watching offline works without internet or an OpenSubtitles key. Searching for new subtitles still needs internet.
+
+- **Pasted paths** reuse the original file. Leave it at the same path. This is the easiest way to watch large movies without using extra disk space.
+- **Browsed and dropped videos** are copied into this browser's IndexedDB for replay. Wait for **Available offline**. Browser storage limits and private mode may prevent saving or clear saved copies.
+- **Stremio** requires an explicit **Save offline** for streams that report a file size. Confirm the size and keep the tab and Stremio open until **Saved stream** appears. Open the movie from Home to play the saved copy without Stremio. On Windows these copies live in `%LOCALAPPDATA%\Subframe\Offline`.
+- **History** stores paths or links, a frame thumbnail, position, the selected subtitle and its timing locally in this browser. Use the trash icon to remove an entry and its offline copy. This leaves the original video intact. Remove saved streams before clearing site data, since clearing browser data alone leaves downloaded files on disk. An interrupted server shutdown may leave a partial `.part` file in the offline folder.
+
+The theme menu remembers Dark, Light or System. The help bubble answers common questions locally. If a support provider is available, set the `SUBFRAME_CHAT_URL` environment variable to its HTTPS chat page to add a live chat link. The viewer stories are illustrative.
+
+## Find and preview a subtitle
+
+1. Click **API key** and enter your [OpenSubtitles consumer key](https://www.opensubtitles.com/en/consumers). You can also sign in with an OpenSubtitles account for its download allowance.
+2. In Windows Explorer, right-click a movie, choose **Copy as path** and paste it into Subframe. Quoted paths work. You can also browse for a file or drop one onto the page.
+3. Choose the subtitle language and press **Search subtitles**. The app searches by movie hash first, then by title if there are no usable hash results. Episode names like S02E03 are recognized. The initial language comes from the language setting in the original configuration, with Vietnamese as the fallback.
+4. Click a subtitle to play it with the movie. Each uncached selection requests a download from OpenSubtitles and can consume quota. The tab caches the last 20 downloaded tracks. Use the sort menu to reorder loaded results or **Load more** for additional pages.
+5. Toggle captions with **CC**. The timing controls move captions 0.1 seconds per click. Positive delay shows captions later. Use the download icon next to the selected name to save the SRT through the browser, with its original timing. Previewing does not write to the movie folder.
+
+Use **Load subtitle** to open an existing SRT, WebVTT, ASS or SSA file up to 4 MiB. Local preview works offline once dependencies are installed. Preview uses timed text and does not reproduce advanced ASS styling.
+
+## Stream from Stremio
+
+1. Start playback in the Stremio desktop app, copy its stream link and keep Stremio running.
+2. In Subframe, select **Stream**, paste the link and click **Load stream**. You can also paste the link directly in the local movie path field. Press play to watch without an API key.
+3. Check the detected title. Enter or correct it if necessary. Choose a language and click **Search subtitles**, or use **Load subtitle** to preview your own file.
+4. If the audio or video codec is unsupported, open the **Stremio** menu above the player and choose **Use compatibility mode**. Seeking may take a moment while Stremio buffers. Select **Local file** to return to regular playback.
+
+Subframe accepts local HTTP links of the form `http://127.0.0.1:11470/<40-character info hash>/<file number>`, including a trailing question mark or query parameters. It also accepts `localhost` on port 11470. Other servers, magnet links and Stremio catalog URLs are unsupported.
+
+Subframe relays video through your computer and only saves a stream copy when you select **Save offline**. Stremio handles its own network activity and cache. When you search, Subframe reads up to 64 KiB at each end of the stream to calculate the OpenSubtitles movie hash and falls back to the detected title. Editing the title searches directly by that title. The stream URL and Stremio info hash stay out of OpenSubtitles requests.
+
+## Playback and privacy
+
+- The movie stays on this computer. Browse and drag-and-drop use a browser file URL. Pasted paths use a local stream with byte-range seeking.
+- MP4, MKV, AVI, MOV, WMV, WebM and M4V are accepted. Codec support depends on the browser. For unsupported files, paste the full path so Subframe can automatically try FFmpeg. If audio is missing, select **Local playback** and choose compatibility mode. FFmpeg uses local CPU to stream H.264/AAC at up to 720p. It leaves the source file unchanged.
+- Only the local server receives file paths. OpenSubtitles receives search metadata (language, movie hash or title and episode information), your API key and, if supplied, account authentication. Downloads use the selected subtitle file ID.
+- The web app keeps your key and login token in tab memory. Refresh, close the tab or select **Clear key** to forget them. It does not use or change the command-line tool's saved credentials. Keep the original configuration private.
+- The local server listens only on 127.0.0.1. Run it on a trusted computer and do not expose it through a proxy or tunnel.
+
+## Tests
+
+The test suite uses sample data and simulated OpenSubtitles responses. It does not use a real API key or download quota. Browser tests run with Playwright and installed Google Chrome. They use a temporary profile and block external browser requests.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install pytest playwright
+.\.venv\Scripts\python.exe -m pytest -q
+```
+
+The bundled language list comes from the [OpenSubtitles language endpoint](https://api.opensubtitles.com/api/v1/infos/languages). The local font and icons are distributed under the [Inter](static/INTER-LICENSE.txt) and [Lucide](static/LUCIDE-LICENSE.txt) licenses.
+
+Sample footage is adapted from Pexels under the [Pexels license](https://www.pexels.com/license/) with resized video, color adjustments, silent playback and original example captions. The source clips are [Beneath the Stars](https://www.pexels.com/video/857195/), [Chasing the Dawn](https://www.pexels.com/video/3015510/), [The Blue Divide](https://www.pexels.com/video/3571264/) and [Beyond Earth](https://www.pexels.com/video/1851190/).
