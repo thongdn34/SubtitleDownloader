@@ -10,6 +10,10 @@ Visit Home or Player online once so the offline assets can finish caching. Once 
 
 ### Deploy a browser build
 
+The [Cloudflare Pages workflow](.github/workflows/cloudflare-pages.yml) runs the Python, Chrome and Node tests and builds the site on pull requests into `main` and pushes to `main`. Passing runs from `main` deploy the build and its Pages Functions to `subframe-player`. To redeploy, run **Cloudflare Pages** from `main` in the repository’s **Actions** tab.
+
+In GitHub’s **Settings → Environments**, configure `production` for deployments from `main`. Add an environment variable named `CLOUDFLARE_ACCOUNT_ID` and an environment secret named `CLOUDFLARE_API_TOKEN`. Use the ID of the Cloudflare account that owns the Pages project and a [Cloudflare API token](https://dash.cloudflare.com/profile/api-tokens) scoped to that account with **Cloudflare Pages → Edit** permission.
+
 From this directory, with Node 22.19+ and uv available, use the following commands. The build renders the shared templates. Wrangler uploads the static assets and the subtitle API to the `subframe-player` Cloudflare Pages project.
 
 ```sh
