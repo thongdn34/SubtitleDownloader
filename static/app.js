@@ -1,5 +1,6 @@
-import { $, playbackInfo, setIcon, setMovie, setSubtitle } from "./player.js";
+import { $, hosted, playbackInfo, setIcon, setMovie, setSubtitle } from "./player.js";
 import { toggleMenu } from "./landing.js";
+import "./discovery.js";
 import {
   availability,
   checkpoint,
@@ -59,9 +60,13 @@ async function post(endpoint, data) {
     },
     body: binary ? data : JSON.stringify(data),
   });
+  if (hosted && endpoint === "download" && response.ok) {
+    const { parseSubtitle } = await import("./subtitles.js");
+    return parseSubtitle(await response.arrayBuffer());
+  }
   if (response.status === 413) throw Error("Choose a subtitle under 4 MB.");
   if (!response.headers.get("Content-Type")?.includes("application/json"))
-    throw Error("Restart the local server and try again.");
+    throw Error(hosted ? "The subtitle service is unavailable. Try again later." : "Restart the local server and try again.");
   const result = await response.json();
   if (!response.ok) {
     const error = Error(result.error);
@@ -114,12 +119,14 @@ $("settings").onsubmit = async (event) => {
   $("apply").disabled = true;
   try {
     let token = auth.key === key ? auth.token : undefined;
+    let apiHost = auth.key === key ? auth.apiHost : undefined;
     if (username || password) {
       const data = await post("login", { key, username, password });
       token = data.token;
+      apiHost = data.apiHost;
     }
     if (!$("credentials").open) return;
-    changeAuth({ key, token });
+    changeAuth({ key, token, apiHost });
     $("credentials").close();
     message();
     afterKey?.();
@@ -332,7 +339,7 @@ $("streamTitle").oninput = () => {
 };
 
 function openPath(saved) {
-  if (streaming) return;
+  if (hosted || streaming) return;
   if (movie || pendingOpen) return pendingOpen;
   const path = $("path").value.trim();
   if (!path) return;
@@ -451,7 +458,10 @@ async function search(more = false) {
   await (streaming ? openStream() : openPath());
   if (current !== generation || $("search").disabled) return;
   if (!movie) {
-    if (!streaming && !$("path").value.trim()) {
+    if (hosted) {
+      message("Choose a movie or drop one into the player first.");
+      $("browse").focus();
+    } else if (!streaming && !$("path").value.trim()) {
       message("Browse for a movie or paste its full path first.");
       $("path").focus();
     }
@@ -557,7 +567,9 @@ async function loadLocal(file) {
   try {
     if (file.size > 4 * 1024 * 1024)
       throw Error("Choose a subtitle under 4 MB.");
-    const data = await post("local", file);
+    const data = hosted
+      ? (await import("./subtitles.js")).parseSubtitle(await file.arrayBuffer())
+      : await post("local", file);
     if (id !== selection) return;
     setSubtitle({ data, name: file.name, source: "Local" });
     checkpoint();
@@ -637,7 +649,16 @@ async function route() {
     if (entry.sample) {
       const name = entry.title + ".mp4";
       $("path").value = name;
-      selectMovie({ name, url: "/static/samples/" + entry.id + ".mp4" }, entry);
+      let url = "/static/samples/" + entry.id + ".mp4";
+      if (hosted) {
+        // Cloudflare static assets serve full files. A blob also supports browser seeking.
+        const response = await fetch(url);
+        if (!response.ok) throw Error("Could not load the sample movie.");
+        const sample = await response.blob();
+        if (current !== generation) return;
+        url = URL.createObjectURL(sample);
+      }
+      selectMovie({ name, url }, entry);
     } else if (entry.path) {
       $("path").value = entry.path;
       await openPath(entry);
@@ -777,5 +798,8 @@ document.addEventListener("click", (event) => {
 });
 
 window.addEventListener("popstate", route);
+if (hosted && "serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/sw.js").catch(() => {});
+}
 await initLibrary();
 route();

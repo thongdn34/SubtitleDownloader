@@ -1,4 +1,4 @@
-import { $ } from "./player.js";
+import { $, hosted } from "./player.js";
 
 const menu = $("menu");
 export function toggleMenu(open) {
@@ -68,11 +68,11 @@ document.addEventListener("keydown", (event) => {
 const tips = [
   [
     /offline|save|history|previous|resume/i,
-    "Open a movie from Home to resume. Keep pasted files at their original location. For streams, choose Save offline in Player and wait for confirmation before closing Stremio.",
+    hosted ? "Reopen a saved movie from Home in this browser. Keep site data to retain your videos and position." : "Open a movie from Home to resume. Keep pasted files at their original location. For streams, choose Save offline in Player and wait for confirmation before closing Stremio.",
   ],
   [
     /stream|stremio|link/i,
-    "Start playback in Stremio, copy the local stream link and choose Stremio link on Home. Keep Stremio running during playback.",
+    hosted ? "The web player opens video files from your device. Stremio links require the desktop version." : "Start playback in Stremio, copy the local stream link and choose Stremio link on Home. Keep Stremio running during playback.",
   ],
   [
     /key|login|account|search/i,
@@ -88,11 +88,11 @@ const tips = [
   ],
   [
     /codec|audio|sound|compatib|ffmpeg/i,
-    "Paste a file path or load a stream, then open the menu above the video and select compatibility mode.",
+    hosted ? "Playback uses your browser’s codecs. Try an MP4 with H.264 video and AAC audio." : "Paste a file path or load a stream, then open the menu above the video and select compatibility mode.",
   ],
   [
     /play|file|movie|video|open/i,
-    "Choose Open movie on Home or drop your file anywhere. Use the arrow beside Open movie to paste a full path.",
+    hosted ? "Choose Open movie on Home or drag a video file into the page." : "Choose Open movie on Home or drop your file anywhere. Use the arrow beside Open movie to paste a full path.",
   ],
 ];
 
@@ -102,7 +102,8 @@ $("ask").onsubmit = (event) => {
   if (!question) return;
   const answer =
     tips.find(([pattern]) => pattern.test(question))?.[1] ||
-    "I can help with movies, captions, timing, API keys, Stremio, or offline viewing. Choose How it works for the full guide.";
+    (hosted ? "Ask about movies, captions, timing, API keys or offline viewing." :
+    "I can help with movies, captions, timing, API keys, Stremio, or offline viewing. Choose How it works for the full guide.");
   for (const text of [question, answer]) {
     const line = document.createElement("p");
     line.textContent = text;

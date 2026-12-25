@@ -61,6 +61,75 @@ def play_and_pause(page):
     playwright.expect(page.locator("#time")).to_contain_text("0:04 / 0:16")
 
 
+@pytest.mark.parametrize("valid_account", [False, True])
+def test_stremio_popular_requires_account(page, valid_account):
+    headers = {"Access-Control-Allow-Origin": "*"}
+    catalog_requests = []
+    checks = []
+
+    def verify(route):
+        checks.append(route.request.post_data_json)
+        reply = (
+            {"result": {"_id": "visitor", "anonymous": False}}
+            if valid_account
+            else {"error": {"code": 1, "message": "Session does not exist"}}
+        )
+        route.fulfill(json=reply, headers=headers)
+
+    def catalog(route):
+        kind = route.request.url.split("/")[-2]
+        catalog_requests.append(kind)
+        route.fulfill(
+            json={"metas": [
+                {"id": "tt1234567", "name": "Popular " + kind, "releaseInfo": "2026"},
+                {"id": "tt1234567", "name": "Duplicate"},
+                {"id": "https://example.com", "name": "Invalid title"},
+            ]},
+            headers=headers,
+        )
+
+    page.route(
+        "https://link.stremio.com/api/v2/create?type=Create",
+        lambda route: route.fulfill(json={"result": {"code": "TEST"}}, headers=headers),
+    )
+    page.route(
+        "https://link.stremio.com/api/v2/read?type=Read&code=TEST",
+        lambda route: route.fulfill(
+            json={"result": {"authKey": "test-session"}}, headers=headers
+        ),
+    )
+    page.route("https://api.strem.io/api/getUser", verify)
+    page.route("https://v3-cinemeta.strem.io/catalog/*/top.json", catalog)
+
+    connect = page.get_by_role("button", name="Sign in with Stremio")
+    cards = page.locator(".stremio-card")
+    playwright.expect(connect).to_be_visible()
+    playwright.expect(cards).to_have_count(0)
+    assert not catalog_requests
+    connect.click()
+    playwright.expect(page.get_by_role("link", name="Continue on Stremio")).to_have_attribute(
+        "href", "https://link.stremio.com/TEST"
+    )
+
+    if not valid_account:
+        playwright.expect(page.locator("#stremioStatus")).to_contain_text("confirm your account")
+        playwright.expect(connect).to_be_visible()
+        playwright.expect(cards).to_have_count(0)
+        assert not catalog_requests
+    else:
+        playwright.expect(cards).to_have_count(2)
+        for kind in ("movie", "series"):
+            link = page.get_by_role("link", name=re.compile("Popular " + kind))
+            playwright.expect(link).to_have_attribute(
+                "href", f"https://web.stremio.com/#/detail/{kind}/tt1234567"
+            )
+        assert sorted(catalog_requests) == ["movie", "series"]
+        page.get_by_role("button", name="Sign out").click()
+        playwright.expect(cards).to_have_count(0)
+        playwright.expect(connect).to_be_visible()
+    assert checks == [{"type": "GetUser", "authKey": "test-session"}]
+
+
 def reopen(page):
     page.click('nav a[href="/home"]')
     page.reload()

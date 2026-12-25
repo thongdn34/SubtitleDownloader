@@ -562,9 +562,9 @@
       <section id="load" aria-labelledby="load-title">
         <div class="copy">
           <div class="step">STEP 01 <span>/ 03</span></div>
-          <h2 id="load-title">Load Local Video <span>or Stream</span></h2>
+          <h2 id="load-title">{% if hosted %}Open a <span>Local Video</span>{% else %}Load Local Video <span>or Stream</span>{% endif %}</h2>
           <p>
-            Drop any local movie or paste a Stremio link. Subframe never uploads
+            {% if hosted %}Open a movie from your device to play it in your browser.{% else %}Drop any local movie or paste a Stremio link.{% endif %} Subframe never uploads
             your video.
           </p>
           <a class="hint" href="#sync">
@@ -598,7 +598,7 @@
           <div class="step">STEP 03 <span>/ 03</span></div>
           <h2 id="watch-title">Watch Anywhere, <span>Offline</span></h2>
           <p>
-            Powered by Flask, FFmpeg, and pysubs2. Pick up where you left off
+            {% if not hosted %}Powered by Flask, FFmpeg, and pysubs2. {% endif %}Pick up where you left off
             with saved watch history—even with no signal.
           </p>
           <a href="/player" class="button cta">

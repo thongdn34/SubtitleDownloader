@@ -63,7 +63,10 @@ def protect_response(response):
     response.headers.update(
         {
             "Content-Security-Policy": (
-                "default-src 'self'; media-src 'self' blob:; img-src 'self' data:; "
+                "default-src 'self'; media-src 'self' blob:; "
+                "img-src 'self' data: https://images.metahub.space; "
+                "connect-src 'self' https://link.stremio.com https://api.strem.io "
+                "https://v3-cinemeta.strem.io https://cinemeta-catalogs.strem.io; "
                 "object-src 'none'; "
                 "base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
             ),

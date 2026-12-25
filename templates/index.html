@@ -2,7 +2,7 @@
 <svg aria-hidden="true" class="icon"><use href="/static/icons.svg#{{name}}"></use></svg>
 {%- endmacro %}
 <!doctype html>
-<html lang="en">
+<html lang="en"{% if hosted %} data-hosted{% endif %}>
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -40,7 +40,7 @@
       <div id="playerPage" {% if request.path != "/player" %}hidden{% endif %}>
         <div class="finder-heading">
           <h1 id="movieTitle">Player</h1>
-          <div class="sources" role="group" aria-label="Video source">
+          <div class="sources" role="group" aria-label="Video source" {% if hosted %}hidden{% endif %}>
             <button id="fileMode" aria-pressed="true">{{icon("file-video")}}Local file</button>
             <button id="streamMode" aria-pressed="false">{{icon("radio")}}Stream</button>
           </div>
@@ -55,7 +55,7 @@
         <form id="find">
           <label id="pathField" class="path field">
             {{icon("file-video")}}
-            <input id="path" aria-label="Movie file path" placeholder="Paste a movie file path or browse…" autocomplete="off" spellcheck="false">
+            <input id="path" {% if hosted %}readonly aria-label="Selected movie" placeholder="Choose a movie or drop it here…"{% else %}aria-label="Movie file path" placeholder="Paste a movie file path or browse…"{% endif %} autocomplete="off" spellcheck="false">
             <button type="button" id="browse">{{icon("folder-open")}}Browse</button>
           </label>
           <label id="titleField" class="field" hidden>
@@ -82,7 +82,7 @@
           <section class="panel preview">
             <div class="bar">
               <h2>{{icon("monitor-play")}}Player</h2>
-              <button id="mode" title="Playback settings"><i class="dot ready"></i><span>Local playback</span>{{icon("chevron-down")}}</button>
+              <button id="mode" {% if hosted %}hidden{% endif %} title="Playback settings"><i class="dot ready"></i><span>Local playback</span>{{icon("chevron-down")}}</button>
             </div>
             <div class="screen" id="screen">
               <video id="video" playsinline preload="metadata"></video>
@@ -145,7 +145,7 @@
     <button id="chat" aria-label="Chat help" aria-expanded="false">{{icon("message-circle-more")}}</button>
     <aside id="assistant" class="panel" aria-label="Local help chat" hidden>
       <div class="bar"><h2>Subframe help</h2><button id="dismissChat" aria-label="Close help">{{icon("x")}}</button></div>
-      <div id="messages" role="log"><p>Hi! I’m an offline guide. Ask me about subtitles, streams, or saving movies.</p></div>
+      <div id="messages" role="log"><p>Hi! I’m an offline guide. Ask me about {% if hosted %}subtitles or saving movies{% else %}subtitles, streams, or saving movies{% endif %}.</p></div>
       <div class="help-actions">
         <button id="help">{{icon("circle-help")}}How it works</button>
         {% if chat_url.startswith("https://") %}
@@ -176,7 +176,7 @@
           <h2 id="keyTitle">{{icon("key-round")}}OpenSubtitles API key</h2>
           <button type="button" class="close" aria-label="Close">{{icon("x")}}</button>
         </div>
-        <p>Your key stays in memory until you refresh or close this tab. It’s sent to OpenSubtitles when you use the service.</p>
+        <p>Your key stays in memory until you refresh or close this tab. {% if hosted %}Subframe’s Cloudflare Worker forwards your key and any sign-in details to OpenSubtitles when you use the service.{% else %}It’s sent to OpenSubtitles when you use the service.{% endif %}</p>
         <label>API key<input required id="secret" type="password" placeholder="Enter your API key" autocomplete="off"></label>
         <a href="https://www.opensubtitles.com/en/consumers" target="_blank" rel="noopener noreferrer">Get an API key {{icon("arrow-up-right")}}</a>
         <details>
@@ -198,13 +198,13 @@
         <button class="close" aria-label="Close">{{icon("x")}}</button>
       </div>
       <ol>
-        <li>Browse for a local video or paste a movie path. For Stremio, choose Stream, paste the local stream link and select Load stream. Keep Stremio running.</li>
-        <li>Press play to check the video. You can edit a stream’s detected movie title before searching.</li>
+        {% if hosted %}<li>Choose a video from your device or drop it onto the player. Your browser plays the file locally.</li>{% else %}<li>Browse for a local video or paste a movie path. For Stremio, choose Stream, paste the local stream link and select Load stream. Keep Stremio running.</li>
+        <li>Press play to check the video. You can edit a stream’s detected movie title before searching.</li>{% endif %}
         <li>Enter your OpenSubtitles API key, choose a language and search. Only the movie hash or a title derived from the filename is shared for matching.</li>
         <li>Choose a result to preview it. Each new preview uses a download from your quota. Save the SRT with the download button, or adjust timing for playback.</li>
       </ol>
-      <p>To resume offline, choose a thumbnail on Home. Pasted files must stay in place. Browsed files use browser storage. For streams, select Save offline and wait until the copy is ready.</p>
-      <p>Use Load subtitle to try your own subtitle file. For missing audio or unsupported video, open the playback menu above the movie and try compatibility mode.</p>
+      {% if hosted %}<p>Use Load subtitle for an SRT, WebVTT, ASS or SSA file. Return to Home to resume a saved movie in the same browser. Playback depends on the codecs your browser supports.</p>{% else %}<p>To resume offline, choose a thumbnail on Home. Pasted files must stay in place. Browsed files use browser storage. For streams, select Save offline and wait until the copy is ready.</p>
+      <p>Use Load subtitle to try your own subtitle file. For missing audio or unsupported video, open the playback menu above the movie and try compatibility mode.</p>{% endif %}
     </dialog>
     <dialog id="playback" aria-labelledby="modeTitle">
       <div class="bar">

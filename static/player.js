@@ -1,3 +1,4 @@
+export const hosted = document.documentElement.hasAttribute("data-hosted");
 export const $ = (id) => document.getElementById(id);
 
 export function setIcon(id, icon, label) {
@@ -237,7 +238,9 @@ video.onerror = () => {
   if (!compatible && movie.movie) switchMode();
   else
     videoError(
-      compatible
+      hosted
+        ? "This browser cannot play this file. Try an MP4 with H.264 video and AAC audio."
+        : compatible
         ? "FFmpeg could not play this movie."
         : "Unsupported format. Paste the full movie path to try local FFmpeg playback.",
     );

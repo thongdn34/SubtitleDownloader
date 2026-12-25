@@ -1,4 +1,4 @@
-import { $, clock, playbackInfo } from "./player.js";
+import { $, hosted, clock, playbackInfo } from "./player.js";
 
 const samples = [
   [
@@ -179,7 +179,7 @@ export function watch(entry, file) {
         })
         .catch(() => {
           if (current?.id !== entry.id) return;
-          failed =
+          failed = hosted ? "Offline copy unavailable · Check browser storage." :
             "Offline copy unavailable · Check browser storage or paste the full path.";
           availability(current);
         });

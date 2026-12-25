@@ -5,9 +5,9 @@
     <div class="hero-actions">
       <div class="split">
         <button id="openFile">{{icon("folder-open")}}Open movie</button>
-        <button id="fromPath" aria-label="Open by file path" title="Open by file path">{{icon("chevron-down")}}</button>
+        <button id="fromPath" {% if hosted %}hidden{% endif %} aria-label="Open by file path" title="Open by file path">{{icon("chevron-down")}}</button>
       </div>
-      <button id="fromStream">{{icon("link-2")}}Stremio link</button>
+      <button id="fromStream" {% if hosted %}hidden{% endif %}>{{icon("link-2")}}Stremio link</button>
     </div>
     <small>or drag and drop a video anywhere</small>
   </section>
@@ -25,7 +25,7 @@
       </div>
     </div>
     <div id="moviesGrid" class="movies-grid"></div>
-    <p id="noOffline" hidden>No offline movies yet. Open a local video or choose Save offline while streaming.</p>
+    <p id="noOffline" hidden>No offline movies yet. Open a local video{% if not hosted %} or choose Save offline while streaming{% endif %}.</p>
     <button id="expandHistory" class="outlined" hidden>Show all</button>
     <template id="tile">
       <article class="movie-card">
@@ -46,6 +46,42 @@
     </template>
   </section>
 
+  <section id="stremio" aria-labelledby="stremioTitle">
+    <div class="section-heading">
+      <h2 id="stremioTitle">{{icon("film")}}Popular on Stremio</h2>
+      <button id="stremioSignOut" class="outlined" hidden>Sign out</button>
+    </div>
+    <div id="stremioGate" class="panel">
+      <p id="stremioStatus" role="status">Sign in with your Stremio account to see popular movies and series.</p>
+      <div class="stremio-actions">
+        <button id="stremioConnect" class="primary">{{icon("link-2")}}Sign in with Stremio</button>
+        <a id="stremioApprove" class="outlined" target="_blank" rel="noopener noreferrer" hidden>Continue on Stremio {{icon("arrow-up-right")}}</a>
+        <button id="stremioCancel" hidden>Cancel</button>
+        <button id="stremioRetry" class="outlined" hidden>Retry</button>
+      </div>
+    </div>
+    {% for type, title in [("movie", "Movies"), ("series", "Series")] %}
+    <div id="stremio-{{ type }}" class="stremio-shelf" hidden>
+      <h3>{{ title }}</h3>
+      <div class="movies-grid"></div>
+    </div>
+    {% endfor %}
+    <template id="stremioTile">
+      <article class="movie-card stremio-card">
+        <a target="_blank" rel="noopener noreferrer">
+          <div class="still">
+            {{icon("film")}}
+            <img alt="" loading="lazy" decoding="async">
+          </div>
+          <div class="caption">
+            <h4></h4>
+            <span><small></small>{{icon("arrow-up-right")}}</span>
+          </div>
+        </a>
+      </article>
+    </template>
+  </section>
+
   <section id="features" class="landing">
     <div class="section-heading">
       <h2>Features</h2>
@@ -56,9 +92,9 @@
       </div>
     </div>
     {% set features = [
-      [("folder-open","Local video","Browse or drop a movie, or paste a full file path for FFmpeg support."),("radio","Stremio streams","Play a stream from the Stremio desktop app using its local link."),("history","Watch history","Pick up where you left off with a thumbnail and saved playback position.")],
+      [("folder-open","Local video","Open a movie from your device or drop it into the player." if hosted else "Browse or drop a movie, or paste a full file path for FFmpeg support."),(("monitor-play","Browser playback","Watch MP4 or WebM when your browser supports the video and audio codecs.") if hosted else ("radio","Stremio streams","Play a stream from the Stremio desktop app using its local link.")),("history","Watch history","Pick up where you left off with a thumbnail and saved playback position.")],
       [("search","Find a match","Use your OpenSubtitles key to search by movie hash or title."),("file-text","Load your own","Bring an SRT, VTT, ASS or SSA file and preview it alongside your movie."),("clock-3","Adjust timing","Shift captions by a tenth of a second at a time. Your original file stays intact.")],
-      [("hard-drive","Keep movies local","Pasted paths use the original video. Browsed movies use browser storage when available."),("download","Save a stream","Choose Save offline in Player while Stremio is running to keep a copy on this computer."),("captions","Keep your captions","Reopen a movie with the same subtitle track and timing, even without internet.")]
+      [("hard-drive","Keep movies local","Movies are stored on this device when browser storage is available." if hosted else "Pasted paths use the original video. Browsed movies use browser storage when available."),(("history","Resume playback","Choose a saved movie on Home to continue in this browser.") if hosted else ("download","Save a stream","Choose Save offline in Player while Stremio is running to keep a copy on this computer.")),("captions","Keep your captions","Reopen a movie with the same subtitle track and timing, even without internet.")]
     ] %}
     {% for group in features %}
       <div class="cards" data-panel="features" {% if not loop.first %}hidden{% endif %}>
@@ -78,7 +114,7 @@
         ("I use the thumbnails to find the episode I left halfway through.", "Tôi dùng hình thu nhỏ để tìm tập phim đang xem dở."),
         ("My local video stays on my computer while I look for captions.", "Video vẫn ở trên máy của tôi khi tôi tìm phụ đề."),
         ("I can check a subtitle before saving the file.", "Tôi có thể xem thử phụ đề trước khi lưu tệp."),
-        ("I switch from a Stremio link to a local file in the same player.", "Tôi chuyển từ liên kết Stremio sang tệp trên máy trong cùng một trình phát."),
+        ("I can drop a movie right onto the player.", "Tôi có thể kéo thả phim vào trình phát.") if hosted else ("I switch from a Stremio link to a local file in the same player.", "Tôi chuyển từ liên kết Stremio sang tệp trên máy trong cùng một trình phát."),
         ("I can watch with my own captions without setting up an account.", "Tôi có thể xem phim với phụ đề của mình mà không cần tài khoản.")
       ] %}
         <article class="panel quote" {% if loop.index > 3 %}hidden{% endif %}>
@@ -92,9 +128,9 @@
 
   <section class="landing" id="open-source">
     <div class="section-heading"><h2>Open source</h2></div>
-    <p>Built with Flask, FFmpeg, and pysubs2. Explore the software behind Subframe.</p>
+    <p>{% if hosted %}Subframe uses Lucide icons and the Inter typeface.{% else %}Built with Flask, FFmpeg, and pysubs2. Explore the software behind Subframe.{% endif %}</p>
     <div class="credits">
-      {% for name, url in [("Flask","https://github.com/pallets/flask"),("FFmpeg","https://ffmpeg.org/"),("pysubs2","https://github.com/tkarabela/pysubs2"),("Lucide","/static/LUCIDE-LICENSE.txt"),("Inter","/static/INTER-LICENSE.txt")] %}
+      {% for name, url in [("Flask","https://github.com/pallets/flask"),("FFmpeg","https://ffmpeg.org/"),("pysubs2","https://github.com/tkarabela/pysubs2"),("Lucide","/static/LUCIDE-LICENSE.txt"),("Inter","/static/INTER-LICENSE.txt")] if not hosted or name in ("Lucide","Inter") %}
         <a href="{{url}}" target="_blank" rel="noopener noreferrer">{{name}}{{icon("arrow-up-right")}}</a>
       {% endfor %}
     </div>

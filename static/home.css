@@ -437,6 +437,63 @@ progress::-moz-progress-bar {
 #moreQuotes {
   margin: 24px auto 0;
 }
+#stremio {
+  margin-top: 40px;
+}
+#stremioGate {
+  padding: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+#stremioStatus {
+  color: var(--muted);
+  line-height: 1.5;
+}
+.stremio-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+.stremio-shelf {
+  margin-top: 22px;
+}
+.stremio-shelf h3 {
+  font-size: 16px;
+  margin-bottom: 12px;
+}
+.stremio-card .still {
+  aspect-ratio: 2 / 3;
+  display: grid;
+  place-items: center;
+}
+.stremio-card .still > .icon {
+  position: absolute;
+  color: var(--muted);
+  width: 32px;
+  height: 32px;
+}
+.stremio-card img {
+  position: absolute;
+  inset: 0;
+}
+.stremio-card .caption {
+  margin-right: 0;
+}
+.stremio-card h4 {
+  font-size: 15px;
+  line-height: 1.4;
+  margin: 0 0 4px;
+  overflow-wrap: anywhere;
+}
+.stremio-card .caption span {
+  justify-content: space-between;
+}
+.stremio-card a:is(:focus-visible, :hover) .caption .icon {
+  color: var(--accent);
+}
 .landing {
   margin-top: 48px;
   padding-top: 36px;

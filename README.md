@@ -1,6 +1,24 @@
 # Subframe
 
-Subframe runs on your computer and previews local movies with subtitles from OpenSubtitles.com. It shares the movie hash, filename cleanup and ranking functions with the existing command-line downloader. The two tools can run independently.
+Subframe previews local movies with subtitles from OpenSubtitles.com in a hosted browser player or a local desktop server. It shares the movie hash, filename cleanup and ranking functions with the existing command-line downloader. The two tools can run independently.
+
+## Browser version
+
+Open the [hosted Subframe player](https://subframe-player.pages.dev/player) and choose **Browse**, or drop a movie onto the page. Video decoding and movie hashing happen on your device. Use **Load subtitle** for a local SRT, WebVTT, ASS or SSA file. To search OpenSubtitles, enter your consumer key and optionally sign in. The Cloudflare Pages Function forwards matching information and credentials to OpenSubtitles. Subtitle downloads count against the provider’s quota.
+
+Visit Home or Player online once so the offline assets can finish caching. Once a movie shows **Available offline**, you can reopen it in the same browser profile with its saved captions and timing. Available disk space and browser storage settings affect offline use. The browser supports the media codecs installed on your device. Pasted paths, Stremio and FFmpeg compatibility playback are available in the local edition below.
+
+### Deploy a browser build
+
+From this directory, with Node 22.19+ and uv available, use the following commands. The build renders the shared templates. Wrangler uploads the static assets and the subtitle API to the `subframe-player` Cloudflare Pages project.
+
+```sh
+npx wrangler@4 login
+uv run --script cloudflare/build.py
+npx wrangler@4 pages deploy --project-name subframe-player --branch main
+```
+
+After building, use `npx wrangler@4 pages dev` for a local preview. Run the subtitle API and browser caption tests with `node --test tests/cloudflare.test.mjs`. The deployment uses the visitor’s OpenSubtitles key and requires no Cloudflare database, video storage or container.
 
 ## Start on Windows
 
@@ -22,6 +40,8 @@ When updating from a running older version, stop that server with Ctrl+C before 
 Subframe opens on [How it works](http://127.0.0.1:8765/). Select [Home](http://127.0.0.1:8765/home) to browse your library or [Open Player](http://127.0.0.1:8765/player) to go straight to playback. The Subframe logo returns to the introduction.
 
 On Home, use **Open movie** to browse, its arrow to paste a path, or **Stremio link** to load a stream. Four short, silent sample videos include timed English captions. Click any thumbnail to open Player. After opening a movie, use **Continue watching** to resume or **Samples** to return to the clips.
+
+**Popular on Stremio** shows movies and series from Stremio’s Cinemeta catalog on both the hosted and local Home pages. Choose **Sign in with Stremio**, open **Continue on Stremio** to approve the connection, then return to Subframe. Each suggestion opens its title page in Stremio Web. Subframe verifies the Stremio account directly with Stremio and discards the account key. Access lasts until you sign out of the Home section, refresh, or close the tab.
 
 Keep Subframe running on this computer. Watching offline works without internet or an OpenSubtitles key. Searching for new subtitles still needs internet.
 
