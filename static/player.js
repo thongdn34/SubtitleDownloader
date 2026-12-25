@@ -11,6 +11,8 @@ export function setIcon(id, icon, label) {
 const video = $("video");
 const screen = $("screen");
 const seek = $("seek");
+const backTen = $("backTen");
+const forwardTen = $("forwardTen");
 const track = video.addTextTrack("subtitles", "Subframe");
 let movie, caption, duration, idleTimer;
 let offset = 0;
@@ -30,10 +32,14 @@ export function clock(value) {
   );
 }
 
+function mediaDuration() {
+  return compatible ? duration : video.duration;
+}
+
 function drawTime(position = offset + video.currentTime) {
-  const total = compatible ? duration : video.duration;
+  const total = mediaDuration();
   const valid = Number.isFinite(total) && total > 0;
-  seek.disabled = !valid;
+  seek.disabled = backTen.disabled = forwardTen.disabled = !valid;
   seek.max = valid ? total : 1;
   seek.value = position;
   seek.style.setProperty("--position", (100 * position) / seek.max + "%");
@@ -98,7 +104,7 @@ export function setSubtitle(next, saved) {
 }
 
 export function playbackInfo() {
-  const length = compatible ? duration : video.duration;
+  const length = mediaDuration();
   return {
     position: video.ended ? 0 : offset + video.currentTime,
     duration: Number.isFinite(length) ? length : 0,
@@ -135,6 +141,20 @@ function loadSource(start = 0, play = false) {
   rebuild();
   drawTime(start);
   if (play) playVideo();
+}
+
+function seekTo(position) {
+  scrubbing = false;
+  if (seek.disabled) return;
+  // FFmpeg needs to start before the end to return playable frames.
+  const end = mediaDuration() - (compatible ? 0.25 : 0);
+  const start = Math.max(0, Math.min(position, end));
+  if (compatible) loadSource(start, !video.paused);
+  else {
+    video.currentTime = start;
+    drawTime(start);
+  }
+  wake();
 }
 
 export function setMovie(next) {
@@ -263,13 +283,9 @@ seek.oninput = () => {
   scrubbing = true;
   drawTime(Number(seek.value));
 };
-seek.onchange = () => {
-  const start = Number(seek.value);
-  scrubbing = false;
-  if (compatible) loadSource(start, !video.paused);
-  else video.currentTime = start;
-  wake();
-};
+seek.onchange = () => seekTo(Number(seek.value));
+backTen.onclick = () => seekTo(offset + video.currentTime - 10);
+forwardTen.onclick = () => seekTo(offset + video.currentTime + 10);
 $("mute").onclick = () => {
   video.muted = !video.muted;
   setIcon(

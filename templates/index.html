@@ -91,7 +91,9 @@
               <div class="controls" id="controls">
                 <input id="seek" type="range" aria-label="Seek" step="0.01" min="0" max="1" value="0" disabled>
                 <div class="buttons">
+                  <button id="backTen" class="seek-step" aria-label="Back 10 seconds" title="Back 10 seconds" disabled>{{icon("rotate-ccw")}}<span aria-hidden="true">10</span></button>
                   <button id="play" aria-label="Play">{{icon("play")}}</button>
+                  <button id="forwardTen" class="seek-step" aria-label="Forward 10 seconds" title="Forward 10 seconds" disabled>{{icon("rotate-ccw")}}<span aria-hidden="true">10</span></button>
                   <button id="mute" aria-label="Mute">{{icon("volume-2")}}</button>
                   <span id="time">0:00 / 0:00</span>
                   <button id="captions" aria-label="Toggle captions" aria-pressed="false">{{icon("closed-caption")}}</button>

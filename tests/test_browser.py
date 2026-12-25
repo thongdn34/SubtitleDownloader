@@ -61,6 +61,54 @@ def play_and_pause(page):
     playwright.expect(page.locator("#time")).to_contain_text("0:04 / 0:16")
 
 
+@pytest.mark.parametrize("compatible", [False, True])
+def test_ten_second_seek_controls(page, compatible):
+    page.get_by_role("link", name="Player", exact=True).click()
+    back = page.get_by_role("button", name="Back 10 seconds")
+    forward = page.get_by_role("button", name="Forward 10 seconds")
+    playwright.expect(back).to_be_disabled()
+    playwright.expect(forward).to_be_disabled()
+    page.fill("#path", str(SAMPLE))
+    page.press("#path", "Tab")
+    playwright.expect(forward).to_be_enabled()
+
+    if compatible:
+        page.click("#mode")
+        page.get_by_role("button", name="Use compatibility mode").click()
+        playwright.expect(page.locator("#mode")).to_contain_text("Compatibility")
+
+    page.set_viewport_size({"width": 320, "height": 850})
+    assert page.locator("#full").evaluate(
+        "(button) => button.getBoundingClientRect().right < "
+        "button.closest('.controls').getBoundingClientRect().right"
+    )
+    seek = page.locator("#seek")
+    duration = float(seek.get_attribute("max"))
+    video = page.locator("video")
+    page.wait_for_function("() => document.querySelector('video').readyState > 0")
+
+    position = float(seek.input_value())
+    forward.click()
+    assert float(seek.input_value()) == pytest.approx(position + 10, abs=0.16)
+    playwright.expect(video).to_have_js_property("paused", True)
+    back.click()
+    assert float(seek.input_value()) == pytest.approx(0, abs=0.16)
+    back.click()
+    assert float(seek.input_value()) == pytest.approx(0, abs=0.16)
+
+    forward.click()
+    forward.click()
+    assert float(seek.input_value()) == pytest.approx(duration, abs=0.26)
+    playwright.expect(video).to_have_js_property("paused", True)
+    back.click()
+    assert float(seek.input_value()) == pytest.approx(duration - 10, abs=0.26)
+
+    page.get_by_role("button", name="Play", exact=True).click()
+    playwright.expect(video).to_have_js_property("paused", False)
+    back.click()
+    playwright.expect(video).to_have_js_property("paused", False)
+
+
 @pytest.mark.parametrize("valid_account", [False, True])
 def test_stremio_popular_requires_account(page, valid_account):
     headers = {"Access-Control-Allow-Origin": "*"}
@@ -274,6 +322,52 @@ def test_resume_without_stremio(page, monkeypatch):
     reopen(page)
     page.click("#bigplay")
     playwright.expect(page.locator("#time")).to_contain_text("0:05 / 0:16")
+
+
+def test_mobile_intro_keeps_text_visible_between_steps(page):
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.emulate_media(reduced_motion="no-preference")
+    page.click(".brand")
+    chapters = page.locator(".chapters a")
+    top = page.locator("#load .copy").bounding_box()["y"]
+    for position, step in [(0.25, 0), (0.5, 1), (1.5, 2), (1, 1), (0, 0)]:
+        page.evaluate(
+            """position => scrollTo({
+                top: position * document.querySelector("#sync").offsetTop,
+                behavior: "instant"
+            })""",
+            position,
+        )
+        playwright.expect(chapters.nth(step)).to_have_attribute("aria-current", "step")
+        assert page.evaluate("scrollY") == pytest.approx(position * 844, abs=1)
+        copy = page.locator(".copy").nth(step)
+        playwright.expect(copy).to_have_css("opacity", "1")
+        assert copy.bounding_box()["y"] == pytest.approx(top, abs=1)
+    chapters.last.click()
+    playwright.expect(page.locator("#watch .cta")).to_be_visible()
+    page.set_viewport_size({"width": 1280, "height": 800})
+    playwright.expect(page.locator("#load .copy")).to_have_css("position", "relative")
+
+
+def test_mobile_form_text_avoids_focus_zoom(page):
+    fields = page.locator("input:not([type=file], [type=range]), select")
+    for width in [320, 390, 768]:
+        page.set_viewport_size({"width": width, "height": 844})
+        small_fields = fields.evaluate_all(
+            """fields => fields
+                .filter(field => parseFloat(getComputedStyle(field).fontSize) < 16)
+                .map(field => field.id)"""
+        )
+        assert not small_fields
+    page.set_viewport_size({"width": 320, "height": 640})
+    page.click("#key")
+    playwright.expect(page.locator("#secret")).to_be_focused()
+    page.click("#credentials .close")
+    page.click("#menu")
+    page.click('nav a[href="/player"]')
+    page.click("#path")
+    playwright.expect(page.locator("#path")).to_be_focused()
+    assert page.evaluate("document.body.scrollWidth <= innerWidth")
 
 
 def test_home_controls_and_theme(page):

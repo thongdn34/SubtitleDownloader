@@ -422,7 +422,7 @@ video::cue {
   height: 28px;
   color: white;
 }
-.buttons button:hover,
+.buttons button:enabled:hover,
 #captions[aria-pressed="true"] {
   color: var(--accent);
 }
@@ -431,11 +431,29 @@ video::cue {
   height: 21px;
   stroke-width: 2;
 }
+.seek-step {
+  position: relative;
+}
+.buttons .seek-step .icon {
+  width: 24px;
+  height: 24px;
+  stroke-width: 1.6;
+}
+.seek-step span {
+  position: absolute;
+  font-size: 9px;
+  font-weight: 700;
+  transform: translateY(1px);
+}
+#forwardTen .icon {
+  transform: scaleX(-1);
+}
 #time {
   font-variant-numeric: tabular-nums;
   font-size: 13px;
   margin-right: auto;
   color: #eeeef7;
+  white-space: nowrap;
 }
 #seek {
   appearance: none;
@@ -854,8 +872,6 @@ ol {
   .nav {
     gap: 14px;
   }
-  .field input,
-  select,
   #search {
     font-size: 13px;
   }
@@ -885,7 +901,6 @@ ol {
     width: 17px;
   }
   #mode,
-  .sort select,
   .track,
   #sync {
     font-size: 12px;
@@ -937,6 +952,9 @@ ol {
   }
 }
 @media (max-width: 380px) {
+  .buttons {
+    gap: 6px;
+  }
   #mode .dot,
   .language .icon:first-child,
   #search .icon,
@@ -949,7 +967,16 @@ ol {
   #mode {
     gap: 3px;
   }
+}
+
+/* Safari zooms the viewport when focusing controls with text below 16px. */
+@media (max-width: 800px), (pointer: coarse) {
+  .field input,
+  dialog input,
+  select {
+    font-size: 16px;
+  }
   .sort {
-    width: 119px;
+    width: 136px;
   }
 }
