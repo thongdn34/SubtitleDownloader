@@ -10,7 +10,7 @@ Visit Home or Player online once so the offline assets can finish caching. Once 
 
 ### Deploy a browser build
 
-The [Cloudflare Pages workflow](.github/workflows/cloudflare-pages.yml) runs the Python, Chrome and Node tests and builds the site on pull requests into `main` and pushes to `main`. Passing runs from `main` deploy the build and its Pages Functions to `subframe-player`. To redeploy, run **Cloudflare Pages** from `main` in the repository’s **Actions** tab.
+Pushes to `main` trigger the Cloudflare Pages workflow. It runs the Python, Chrome and Node tests, builds the site, and deploys the build and its Pages Functions to `subframe-player` after the checks pass. To redeploy the current commit on `main`, rerun its workflow in the repository’s **Actions** tab. [Workflow configuration](.github/workflows/cloudflare-pages.yml)
 
 In GitHub’s **Settings → Environments**, configure `production` for deployments from `main`. Add an environment variable named `CLOUDFLARE_ACCOUNT_ID` and an environment secret named `CLOUDFLARE_API_TOKEN`. Use the ID of the Cloudflare account that owns the Pages project and a [Cloudflare API token](https://dash.cloudflare.com/profile/api-tokens) scoped to that account with **Cloudflare Pages → Edit** permission.
 
