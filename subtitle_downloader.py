@@ -1,13 +1,14 @@
-import base64
-import hashlib
+import getpass
 import json
 import os
 import re
 import sys
-import time
+import warnings
 from pathlib import Path
 
 import requests
+
+from opensubtitles import Problem, api, authenticate, fetch_subtitle
 
 
 # ============================================================
@@ -27,12 +28,6 @@ VIDEO_EXTENSIONS = {
     ".m4v",
 }
 
-API_BASE = "https://api.opensubtitles.com/api/v1"
-USER_AGENT = "WindowsSubtitleDownloader v1.0"
-
-session = requests.Session()
-
-
 # ============================================================
 # Config
 # ============================================================
@@ -42,21 +37,18 @@ def load_config():
         print(f"ERROR: Missing {CONFIG_FILE}")
         sys.exit(1)
 
-    with open(CONFIG_FILE, "r", encoding="utf-8") as f:
+    with open(CONFIG_FILE, "r", encoding="utf-8-sig") as f:
         config = json.load(f)
 
-    required = [
-        "api_key",
-        "username",
-        "password",
-        "movie_folder",
-    ]
-
-    for key in required:
+    for key in ("username", "movie_folder"):
         if not config.get(key):
             print(f"ERROR: Missing config value: {key}")
             sys.exit(1)
 
+    if "api_key" in config or "password" in config:
+        print("Remove the legacy api_key and password entries from config.json.")
+        config.pop("api_key", None)
+        config.pop("password", None)
     return config
 
 
@@ -64,52 +56,25 @@ def load_config():
 # OpenSubtitles authentication
 # ============================================================
 
+def read_secret(variable, prompt):
+    value = os.environ.get(variable)
+    if value:
+        return value
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", getpass.GetPassWarning)
+            return getpass.getpass(prompt)
+    except (getpass.GetPassWarning, EOFError, OSError):
+        raise Problem(f"Set {variable} or run the downloader from a terminal.") from None
+
+
 def login(config):
+    key = read_secret("SUBFRAME_OPENSUBTITLES_API_KEY", "OpenSubtitles API key: ")
+    password = read_secret("SUBFRAME_OPENSUBTITLES_PASSWORD", "OpenSubtitles password: ")
     print("Logging in to OpenSubtitles...")
-
-    headers = {
-        "Api-Key": config["api_key"],
-        "User-Agent": USER_AGENT,
-        "Content-Type": "application/json",
-    }
-
-    payload = {
-        "username": config["username"],
-        "password": config["password"],
-    }
-
-    response = session.post(
-        f"{API_BASE}/login",
-        headers=headers,
-        json=payload,
-        timeout=30,
-    )
-
-    if response.status_code != 200:
-        print("ERROR: OpenSubtitles login failed")
-        print(response.text)
-        sys.exit(1)
-
-    data = response.json()
-
-    token = data.get("token")
-
-    if not token:
-        print("ERROR: No authentication token returned")
-        sys.exit(1)
-
+    token = authenticate({"key": key, "username": config["username"], "password": password})
     print("Login successful")
-
-    return token
-
-
-def get_headers(config, token):
-    return {
-        "Api-Key": config["api_key"],
-        "Authorization": f"Bearer {token}",
-        "User-Agent": USER_AGENT,
-        "Content-Type": "application/json",
-    }
+    return {"key": key, "token": token}
 
 
 # ============================================================
@@ -169,35 +134,18 @@ def calculate_hash(file_path):
 # Subtitle search
 # ============================================================
 
-def search_by_hash(config, token, file_path):
+def search_by_hash(config, auth, file_path):
     movie_hash = calculate_hash(file_path)
 
     if not movie_hash:
         return []
-
-    headers = get_headers(config, token)
 
     params = {
         "moviehash": movie_hash,
         "languages": config.get("language", "vi"),
         "moviebytesize": os.path.getsize(file_path),
     }
-
-    response = session.get(
-        f"{API_BASE}/subtitles",
-        headers=headers,
-        params=params,
-        timeout=30,
-    )
-
-    if response.status_code != 200:
-        print(
-            f"Hash search failed: "
-            f"{response.status_code}"
-        )
-        return []
-
-    return response.json().get("data", [])
+    return api("subtitles", auth, params=params).get("data") or []
 
 
 # ============================================================
@@ -252,7 +200,7 @@ def clean_filename(filename):
     return name.strip()
 
 
-def search_by_title(config, token, file_path):
+def search_by_title(config, auth, file_path):
     title = clean_filename(file_path.name)
 
     if not title:
@@ -260,28 +208,11 @@ def search_by_title(config, token, file_path):
 
     print(f"Title search: {title}")
 
-    headers = get_headers(config, token)
-
     params = {
         "query": title,
         "languages": config.get("language", "vi"),
     }
-
-    response = session.get(
-        f"{API_BASE}/subtitles",
-        headers=headers,
-        params=params,
-        timeout=30,
-    )
-
-    if response.status_code != 200:
-        print(
-            f"Title search failed: "
-            f"{response.status_code}"
-        )
-        return []
-
-    return response.json().get("data", [])
+    return api("subtitles", auth, params=params).get("data") or []
 
 
 # ============================================================
@@ -349,7 +280,7 @@ def choose_subtitle(results):
 # Download subtitle
 # ============================================================
 
-def download_subtitle(config, token, subtitle, video_path):
+def download_subtitle(auth, subtitle, video_path):
     attributes = subtitle.get("attributes", {})
     files = attributes.get("files", [])
 
@@ -363,54 +294,15 @@ def download_subtitle(config, token, subtitle, video_path):
         print("No subtitle file_id")
         return False
 
-    headers = get_headers(config, token)
-
-    payload = {
-        "file_id": file_id,
-    }
-
-    response = session.post(
-        f"{API_BASE}/download",
-        headers=headers,
-        json=payload,
-        timeout=30,
-    )
-
-    if response.status_code != 200:
-        print(
-            "Subtitle download failed:",
-            response.status_code,
-            response.text,
-        )
-        return False
-
-    data = response.json()
-
-    download_link = data.get("link")
-
-    if not download_link:
-        print("No download link returned")
-        return False
-
-    subtitle_response = session.get(
-        download_link,
-        timeout=30,
-    )
-
-    if subtitle_response.status_code != 200:
-        print("Could not download subtitle file")
-        return False
-
-    file_name = video_path.stem + ".vi.srt"
-    output_path = video_path.parent / file_name
-
-    # Avoid overwriting an existing subtitle
-    if output_path.exists():
+    output_path = video_path.with_suffix(".vi.srt")
+    result = api("download", auth, payload={"file_id": file_id})
+    raw = fetch_subtitle(result.get("link"))
+    try:
+        with output_path.open("xb") as output:
+            output.write(raw)
+    except FileExistsError:
         print(f"Subtitle already exists: {output_path.name}")
         return True
-
-    with open(output_path, "wb") as f:
-        f.write(subtitle_response.content)
 
     print(f"Downloaded: {output_path.name}")
 
@@ -421,7 +313,7 @@ def download_subtitle(config, token, subtitle, video_path):
 # Process video
 # ============================================================
 
-def process_video(config, token, video_path):
+def process_video(config, auth, video_path):
     print()
     print("=" * 70)
     print(f"Video: {video_path.name}")
@@ -438,7 +330,7 @@ def process_video(config, token, video_path):
 
     results = search_by_hash(
         config,
-        token,
+        auth,
         video_path,
     )
 
@@ -455,7 +347,7 @@ def process_video(config, token, video_path):
 
         results = search_by_title(
             config,
-            token,
+            auth,
             video_path,
         )
 
@@ -492,12 +384,7 @@ def process_video(config, token, video_path):
         ),
     )
 
-    download_subtitle(
-        config,
-        token,
-        subtitle,
-        video_path,
-    )
+    download_subtitle(auth, subtitle, video_path)
 
 
 # ============================================================
@@ -536,7 +423,12 @@ def main():
         )
         sys.exit(1)
 
-    token = login(config)
+    try:
+        auth = login(config)
+    except Problem as error:
+        sys.exit(f"ERROR: {error}")
+    except requests.RequestException:
+        sys.exit("ERROR: Could not reach OpenSubtitles. Check your connection and retry.")
 
     recursive = config.get(
         "recursive",
@@ -557,10 +449,12 @@ def main():
         try:
             process_video(
                 config,
-                token,
+                auth,
                 video,
             )
 
+        except requests.RequestException:
+            print(f"ERROR processing {video.name}: Could not reach OpenSubtitles.")
         except Exception as e:
             print(
                 f"ERROR processing {video.name}: {e}"

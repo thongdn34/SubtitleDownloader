@@ -10,19 +10,20 @@ Visit Home or Player online once so the offline assets can finish caching. Once 
 
 ### Deploy a browser build
 
-Pushes to `main` trigger the Cloudflare Pages workflow. It runs the Python, Chrome and Node tests, builds the site, and deploys the build and its Pages Functions to `subframe-player` after the checks pass. To redeploy the current commit on `main`, rerun its workflow in the repository’s **Actions** tab. [Workflow configuration](.github/workflows/cloudflare-pages.yml)
+The Cloudflare workflow runs the Python, Chrome and Node tests on pull requests and pushes to `main`. After checks pass on a push to `main`, it deploys the private rate limiting Worker and then the Pages site. To redeploy the current commit on `main`, rerun its workflow in the repository’s **Actions** tab. [Workflow configuration](.github/workflows/cloudflare-pages.yml)
 
-In GitHub’s **Settings → Environments**, configure `production` for deployments from `main`. Add an environment variable named `CLOUDFLARE_ACCOUNT_ID` and an environment secret named `CLOUDFLARE_API_TOKEN`. Use the ID of the Cloudflare account that owns the Pages project and a [Cloudflare API token](https://dash.cloudflare.com/profile/api-tokens) scoped to that account with **Cloudflare Pages → Edit** permission.
+In GitHub’s **Settings → Environments**, configure `production` for deployments from `main`. Add an environment variable named `CLOUDFLARE_ACCOUNT_ID` and an environment secret named `CLOUDFLARE_API_TOKEN`. The token needs **Cloudflare Pages → Edit** and **Workers Scripts → Edit**, scoped to the account that owns the Pages project. [Cloudflare API tokens](https://dash.cloudflare.com/profile/api-tokens)
 
 From this directory, with Node 22.19+ and uv available, use the following commands. The build renders the shared templates. Wrangler uploads the static assets and the subtitle API to the `subframe-player` Cloudflare Pages project.
 
 ```sh
 npx wrangler@4 login
 uv run --script cloudflare/build.py
+npx wrangler@4 deploy --config cloudflare/rate-limiter.jsonc
 npx wrangler@4 pages deploy --project-name subframe-player --branch main
 ```
 
-After building, use `npx wrangler@4 pages dev` for a local preview. Run the subtitle API and browser caption tests with `node --test tests/cloudflare.test.mjs`. The deployment uses the visitor’s OpenSubtitles key and requires no Cloudflare database, video storage or container.
+After building, run `npx wrangler@4 pages dev --config wrangler.jsonc --config cloudflare/rate-limiter.jsonc` to start both services locally. The limiter uses per-IP counters in each Cloudflare location, with thresholds of 6 logins, 40 searches, and 20 downloads per minute. The Pages Function returns a retry time when a request exceeds a threshold. Its application logs record the route, response status, and elapsed time. [Rate limit configuration](cloudflare/rate-limiter.jsonc)
 
 ## Start on Windows
 
@@ -38,6 +39,12 @@ python -m venv .venv
 
 If another application uses port 8765, add `--port 8766` to the last command.
 When updating from a running older version, stop that server with Ctrl+C before relaunching. Keep the same browser profile, hostname and port to see your saved library.
+
+## Command-line downloader
+
+After installing the Python dependencies, run `python subtitle_downloader.py` from a terminal. Keep `username` and `movie_folder` in `config.json`, along with optional `language` and `recursive` settings. The downloader prompts for the OpenSubtitles API key and password without echoing them. For unattended runs, supply `SUBFRAME_OPENSUBTITLES_API_KEY` and `SUBFRAME_OPENSUBTITLES_PASSWORD` through the environment.
+
+Remove any legacy `api_key` and `password` fields from your existing `config.json`. The downloader now reads both credentials at run time.
 
 ## Home and offline playback
 
@@ -82,7 +89,7 @@ Subframe relays video through your computer and only saves a stream copy when yo
 - The movie stays on this computer. Browse and drag-and-drop use a browser file URL. Pasted paths use a local stream with byte-range seeking.
 - MP4, MKV, AVI, MOV, WMV, WebM and M4V are accepted. Codec support depends on the browser. For unsupported files, paste the full path so Subframe can automatically try FFmpeg. If audio is missing, select **Local playback** and choose compatibility mode. FFmpeg uses local CPU to stream H.264/AAC at up to 720p. It leaves the source file unchanged.
 - Only the local server receives file paths. OpenSubtitles receives search metadata (language, movie hash or title and episode information), your API key and, if supplied, account authentication. Downloads use the selected subtitle file ID.
-- The web app keeps your key and login token in tab memory. Refresh, close the tab or select **Clear key** to forget them. It does not use or change the command-line tool's saved credentials. Keep the original configuration private.
+- The web app keeps your key and login token in tab memory. Refresh, close the tab or select **Clear key** to forget them.
 - The local server listens only on 127.0.0.1. Run it on a trusted computer and do not expose it through a proxy or tunnel.
 
 ## Tests
@@ -94,6 +101,6 @@ The test suite uses sample data and simulated OpenSubtitles responses. It does n
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-The bundled language list comes from the [OpenSubtitles language endpoint](https://api.opensubtitles.com/api/v1/infos/languages). The local font and icons are distributed under the [Inter](static/INTER-LICENSE.txt) and [Lucide](static/LUCIDE-LICENSE.txt) licenses.
+The bundled language list comes from the [OpenSubtitles language endpoint](https://api.opensubtitles.com/api/v1/infos/languages). The local font, icons, and 3D renderer are distributed under the [Inter](static/INTER-LICENSE.txt), [Lucide](static/LUCIDE-LICENSE.txt), and [Three.js](static/vendor/THREE-LICENSE.txt) licenses.
 
 Sample footage is adapted from Pexels under the [Pexels license](https://www.pexels.com/license/) with resized video, color adjustments, silent playback and original example captions. The source clips are [Beneath the Stars](https://www.pexels.com/video/857195/), [Chasing the Dawn](https://www.pexels.com/video/3015510/), [The Blue Divide](https://www.pexels.com/video/3571264/) and [Beyond Earth](https://www.pexels.com/video/1851190/).

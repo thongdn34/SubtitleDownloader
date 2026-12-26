@@ -17,7 +17,6 @@ from flask import (
     Flask,
     Response,
     abort,
-    g,
     jsonify,
     render_template,
     request,
@@ -63,7 +62,7 @@ def protect_response(response):
     response.headers.update(
         {
             "Content-Security-Policy": (
-                "default-src 'self'; media-src 'self' blob:; "
+                "default-src 'self'; script-src 'self'; media-src 'self' blob:; "
                 "img-src 'self' data: https://images.metahub.space; "
                 "connect-src 'self' https://link.stremio.com https://api.strem.io "
                 "https://v3-cinemeta.strem.io https://cinemeta-catalogs.strem.io; "
@@ -75,14 +74,6 @@ def protect_response(response):
             "Cross-Origin-Resource-Policy": "same-origin",
         }
     )
-    if request.endpoint == "how_it_works" and hasattr(g, "page_nonce"):
-        nonce = f"'nonce-{g.page_nonce}'"
-        response.headers["Content-Security-Policy"] += (
-            f"; script-src {nonce} "
-            "https://cdn.jsdelivr.net/npm/three@0.164.1/build/three.module.min.js; "
-            f"style-src {nonce} https://fonts.googleapis.com; "
-            "font-src https://fonts.gstatic.com"
-        )
     if request.endpoint != "static":
         response.headers["Cache-Control"] = "no-store"
     return response
@@ -104,8 +95,7 @@ def offline(_error):
 @app.get("/how-it-works.html")
 @app.get("/")
 def how_it_works():
-    g.page_nonce = secrets.token_urlsafe(24)
-    return render_template("how-it-works.html", nonce=g.page_nonce)
+    return render_template("how-it-works.html")
 
 
 @app.get("/home")

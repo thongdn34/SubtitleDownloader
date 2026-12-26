@@ -1,0 +1,12 @@
+{
+  "name": "subframe-subtitle-limiter",
+  "main": "./rate-limiter.mjs",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "ratelimits": [
+    { "name": "LOGIN", "namespace_id": "46352801", "simple": { "limit": 6, "period": 60 } },
+    { "name": "SEARCH", "namespace_id": "46352802", "simple": { "limit": 40, "period": 60 } },
+    { "name": "DOWNLOAD", "namespace_id": "46352803", "simple": { "limit": 20, "period": 60 } }
+  ]
+}

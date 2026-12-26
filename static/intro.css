@@ -1,0 +1,533 @@
+@font-face {
+  font-family: Inter;
+  src: url(inter.woff2) format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+:root {
+  color-scheme: dark;
+  --amber: #f59e0b;
+  --inset: max(6vw, (100vw - 1540px) / 2);
+  --header: clamp(70px, 9vh, 92px);
+  --foot: clamp(82px, 12vh, 132px);
+  background: #0a0a0a;
+  font:
+    16px Inter,
+    system-ui,
+    sans-serif;
+  color: white;
+  scroll-snap-type: y proximity;
+  scroll-behavior: smooth;
+}
+
+* {
+  box-sizing: border-box;
+}
+body,
+h1,
+h2,
+p,
+figure {
+  margin: 0;
+}
+a {
+  text-decoration: none;
+  color: inherit;
+}
+a:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 5px;
+}
+svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+header,
+.brand,
+.wordmark,
+.button,
+.hint,
+.step,
+.chapters a {
+  display: flex;
+  align-items: center;
+}
+
+header {
+  position: fixed;
+  z-index: 3;
+  inset: 0 0 auto;
+  height: var(--header);
+  justify-content: space-between;
+  padding-inline: var(--inset);
+  background: rgb(10 10 10 / 88%);
+  backdrop-filter: blur(16px);
+  border-bottom: 1px solid #202020;
+}
+
+.brand {
+  color: #a3a3a3;
+  font-size: 14px;
+  font-weight: 500;
+}
+.wordmark {
+  gap: 10px;
+  font-weight: 700;
+  letter-spacing: -0.045em;
+  font-size: 23px;
+  color: white;
+}
+.wordmark svg {
+  width: 35px;
+  height: 35px;
+  stroke: none;
+}
+.brand h1 {
+  font: inherit;
+  padding-left: 22px;
+  margin-left: 22px;
+  border-left: 1px solid #333;
+  line-height: 22px;
+}
+.home-link {
+  margin-left: auto;
+  margin-right: clamp(14px, 2vw, 32px);
+  padding-block: 12px;
+  color: #b8b8b8;
+  font-size: 14px;
+  font-weight: 500;
+}
+.home-link:hover {
+  color: white;
+}
+.button {
+  width: fit-content;
+  gap: 12px;
+  border-radius: 9px;
+  padding: 12px 18px;
+  font-size: 14px;
+  font-weight: 550;
+  background: #161616;
+  border: 1px solid #303030;
+  transition:
+    background 0.2s,
+    border-color 0.2s;
+}
+
+.button svg {
+  width: 17px;
+  height: 17px;
+}
+.button:hover {
+  background: #232323;
+  border-color: #484848;
+}
+.cta {
+  padding: 15px 23px;
+  background: var(--amber);
+  color: #111;
+  font-size: 16px;
+  font-weight: 650;
+  border: none;
+}
+.cta:hover {
+  background: #ffb636;
+}
+
+/* The figure marks the safe area for the stack inside the full viewport. */
+#stage,
+#scene,
+#stage::before,
+#stage::after {
+  position: fixed;
+  pointer-events: none;
+}
+#stage {
+  right: calc(var(--inset) - min(1.5vw, 26px));
+  top: calc(var(--header) + 3vh);
+  bottom: calc(var(--foot) + 3vh);
+  width: min(49vw, 840px);
+  container-type: size;
+  display: grid;
+  place-items: center;
+}
+#stage::before,
+#stage::after {
+  content: "";
+  position: absolute;
+  inset: -15% -8%;
+  background: radial-gradient(ellipse, #291d1170, transparent 67%);
+}
+#stage::after {
+  background: radial-gradient(#ffffff30 0.8px, transparent 1px) center /
+    24px 24px;
+  mask-image: radial-gradient(ellipse, black, transparent 73%);
+}
+#scene {
+  inset: 0;
+  width: 100%;
+  height: 100vh;
+}
+.poster {
+  width: min(83%, 70vh);
+  width: min(83%, 122cqh - 42px);
+  position: relative;
+  transform: translateY(-10px) perspective(1100px) rotateX(-36deg)
+    rotateY(24deg);
+  background: #111;
+  border: 1px solid #ffffff70;
+  border-radius: 5%;
+  padding: 2%;
+  box-shadow:
+    0 10px 0 -1px #161616,
+    0 11px #555,
+    0 23px #19130d,
+    0 25px var(--amber),
+    0 36px 48px -18px #f59e0b66;
+  z-index: 1;
+}
+.poster img {
+  display: block;
+  width: 100%;
+  border-radius: 4%;
+  opacity: 0.75;
+}
+.poster svg {
+  position: absolute;
+  width: 14%;
+  height: auto;
+  top: 38%;
+  left: 43%;
+  stroke-width: 0.8;
+}
+.rendered .poster {
+  display: none;
+}
+
+section {
+  /* Keep chapter offsets stable while the mobile toolbar slides away. */
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  padding: var(--header) var(--inset) var(--foot);
+  scroll-snap-align: start;
+}
+.copy {
+  position: relative;
+  width: min(40vw, 680px);
+  margin-left: min(2vw, 36px);
+}
+.step {
+  gap: 12px;
+  color: var(--amber);
+  font:
+    600 13px/1.5 "SFMono-Regular",
+    Consolas,
+    monospace;
+  letter-spacing: 0.11em;
+  margin-bottom: clamp(18px, 2.7vh, 32px);
+}
+.step::before {
+  content: "";
+  width: 36px;
+  height: 2px;
+  background: currentColor;
+}
+.step span {
+  color: #888;
+  font-weight: 400;
+}
+h2 {
+  font-weight: 700;
+  font-size: min(4.55vw, 78px);
+  line-height: 1.08;
+  letter-spacing: -0.037em;
+  text-wrap: balance;
+}
+h2 span {
+  display: block;
+  color: var(--amber);
+}
+p {
+  margin-top: clamp(18px, 2.7vh, 30px);
+  max-width: min(34vw, 23em);
+  color: #a3a3a3;
+  font-size: clamp(16px, 1.38vw, 21px);
+  line-height: 1.65;
+  letter-spacing: -0.013em;
+}
+.hint,
+.cta {
+  margin-top: clamp(28px, 5vh, 56px);
+}
+.hint {
+  width: fit-content;
+  gap: 13px;
+  color: #aaa;
+  font-size: 14px;
+  font-weight: 500;
+  transition: color 0.2s;
+}
+.hint svg {
+  padding: 10px;
+  width: 41px;
+  height: 41px;
+  border: 1px solid #383838;
+  border-radius: 50%;
+  color: #eee;
+  transition:
+    color 0.2s,
+    border-color 0.2s;
+}
+.hint:hover,
+.hint:hover svg {
+  color: var(--amber);
+  border-color: currentColor;
+}
+
+.chapters {
+  position: fixed;
+  z-index: 2;
+  inset: auto 0 0;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 20px;
+  padding-inline: var(--inset);
+  height: var(--foot);
+  background: linear-gradient(transparent, #0a0a0a 68%);
+}
+.chapters a {
+  position: relative;
+  height: fit-content;
+  padding-block: 22px;
+  gap: 11px;
+  font-size: 14px;
+  font-weight: 500;
+  color: #858585;
+  transition: color 0.25s;
+}
+.chapters a::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 2px;
+  background: #262626;
+  transition: background 0.25s;
+}
+.chapters a:hover,
+.chapters [aria-current] {
+  color: white;
+}
+.chapters [aria-current]::before {
+  background: var(--amber);
+}
+.chapters [aria-current] svg {
+  color: var(--amber);
+}
+
+@media (max-height: 590px) {
+  :root {
+    --header: 56px;
+    --foot: 54px;
+  }
+  .step,
+  p {
+    margin-block: 10px;
+  }
+  h2 {
+    font-size: min(4.55vw, 8vh);
+  }
+  .hint,
+  .cta {
+    margin-top: 16px;
+  }
+  .chapters a {
+    padding-block: 14px;
+  }
+  p {
+    line-height: 1.45;
+    font-size: 15px;
+  }
+}
+
+@media (pointer: coarse) {
+  :root {
+    scroll-snap-type: none;
+  }
+  header {
+    background: #0a0a0a;
+    backdrop-filter: none;
+  }
+}
+
+@media (max-width: 760px) and (orientation: portrait),
+  (max-width: 540px),
+  (max-aspect-ratio: 4/5) {
+  :root {
+    --header: 64px;
+    --foot: 72px;
+    scroll-snap-type: none;
+  }
+  .wordmark {
+    font-size: 20px;
+    gap: 7px;
+  }
+  .wordmark svg {
+    width: 30px;
+    height: 30px;
+  }
+  .brand h1 {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    overflow: hidden;
+  }
+  header .button {
+    padding: 10px 13px;
+    font-size: 13px;
+    gap: 8px;
+  }
+  section {
+    align-items: flex-start;
+    padding-top: calc(var(--header) + 5svh);
+  }
+  .copy {
+    width: 100%;
+    margin: 0;
+  }
+  /* Pin the text in CSS so it never has to catch up with touch scrolling. */
+  main:has(.current) .copy {
+    position: fixed;
+    inset: calc(var(--header) + 5svh) var(--inset) auto;
+    width: auto;
+  }
+  main:has(.current) section:not(.current) .copy {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+  .story-ready .copy {
+    transition:
+      opacity 160ms,
+      visibility 160ms;
+  }
+  .step {
+    font-size: 12px;
+    margin: 0 0 14px;
+  }
+  h2 {
+    font-size: min(9.8vw, 5.4svh, 64px);
+  }
+  p {
+    max-width: 30em;
+    font-size: clamp(15px, 3.9vw, 18px);
+    line-height: 1.5;
+    margin: 16px 0 0;
+  }
+  .hint {
+    position: absolute;
+    top: -7px;
+    right: 0;
+    margin: 0;
+    font-size: 12px;
+    gap: 7px;
+  }
+  .hint svg {
+    width: 30px;
+    height: 30px;
+    padding: 6px;
+  }
+  .cta {
+    padding: 12px 18px;
+    margin-top: 17px;
+    font-size: 14px;
+  }
+  #stage {
+    --compact: 1;
+    top: 46svh;
+    bottom: calc(100% - 98svh + var(--foot));
+    right: 5%;
+    width: 90%;
+  }
+  .chapters {
+    gap: 10px;
+  }
+  .chapters a {
+    justify-content: center;
+    padding: 16px 0;
+    font-size: clamp(11px, 3vw, 14px);
+    gap: 6px;
+  }
+  .chapters svg {
+    width: 16px;
+  }
+}
+
+@media (max-width: 380px) {
+  header {
+    padding-inline: 4vw;
+  }
+  header .button {
+    padding-inline: 10px;
+  }
+  header .button svg,
+  .chapters svg {
+    display: none;
+  }
+}
+@media (max-height: 450px) and (orientation: landscape) {
+  :root {
+    --header: 48px;
+    --foot: 42px;
+  }
+  .wordmark {
+    font-size: 18px;
+  }
+  .wordmark svg {
+    width: 28px;
+    height: 28px;
+  }
+  .button {
+    font-size: 13px;
+    padding: 7px 12px;
+  }
+  .chapters a {
+    font-size: 12px;
+    padding: 10px 0;
+    gap: 6px;
+  }
+  .step {
+    font-size: 11px;
+    margin: 0 0 6px;
+  }
+  p {
+    max-width: 100%;
+    font-size: 13px;
+    margin: 9px 0 0;
+  }
+  .hint,
+  .cta {
+    font-size: 13px;
+    margin-top: 12px;
+  }
+  .hint svg {
+    width: 30px;
+    height: 30px;
+    padding: 5px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    scroll-behavior: auto;
+  }
+  * {
+    transition: none !important;
+  }
+}

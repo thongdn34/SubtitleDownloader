@@ -1,15 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import worker from "../cloudflare/worker.mjs";
+import limiter from "../cloudflare/rate-limiter.mjs";
 import { parseSubtitle } from "../static/subtitles.js";
 
 const origin = "https://subframe.example";
-function post(path, data, headers = {}) {
+const allowAll = { SUBTITLE_LIMITER: { fetch: async () => new Response(null, { status: 204 }) } };
+function post(path, data, headers = {}, env = allowAll) {
   return worker.fetch(new Request(origin + "/api/" + path, {
     method: "POST",
     headers: { Origin: origin, "Content-Type": "application/json", "X-Subframe": "1", ...headers },
     body: JSON.stringify({ key: "test-key", ...data }),
-  }));
+  }), env);
 }
 
 test("browser captions retain timing, line breaks, and commas", () => {
@@ -42,6 +44,8 @@ test("hash search falls back to episode title, ranks and deduplicates", async (t
   assert.equal(response.status, 200);
   const { files, more, method } = await response.json();
   assert.equal(calls.length, 2);
+  const [first, second] = globalThis.fetch.mock.calls;
+  assert.equal(first.arguments[1].signal, second.arguments[1].signal);
   assert.equal(calls[1].searchParams.get("episode_number"), "3");
   assert.equal(calls[1].searchParams.get("query"), "series");
   assert.equal(method, "title");
@@ -76,4 +80,46 @@ test("hosted API rejects desktop routes, foreign origins and off-site redirects"
   const response = await post("search", { name: "Film.mp4", language: "en" });
   assert.equal(response.status, 502);
   assert.equal(fetch.mock.callCount(), 1);
+});
+
+test("Pages calls the route limiter before OpenSubtitles and handles unavailable limits", async (t) => {
+  const upstream = t.mock.method(globalThis, "fetch", async () => Response.json({ token: "unused" }));
+  const limits = { limit: t.mock.fn(async () => ({ success: false })) };
+  const env = {
+    SUBTITLE_LIMITER: { fetch: (url, init) => limiter.fetch(new Request(url, init), { LOGIN: limits }) },
+  };
+  const login = { username: "fixture-user", password: "fixture-password" };
+  const log = t.mock.method(console, "info", () => {});
+  const limited = await post("login", login, { "CF-Connecting-IP": "192.0.2.4" }, env);
+  assert.equal(limited.status, 429);
+  assert.equal(limited.headers.get("Retry-After"), "60");
+  assert.deepEqual(limits.limit.mock.calls[0].arguments, [{ key: "192.0.2.4" }]);
+  assert.equal((await post("login", login, {}, {})).status, 503);
+  assert.equal(upstream.mock.callCount(), 0);
+  assert.deepEqual(log.mock.calls.map(({ arguments: [entry] }) => entry.status), [429, 503]);
+  for (const { arguments: [entry] } of log.mock.calls)
+    assert.deepEqual(Object.keys(entry).sort(), ["durationMs", "event", "path", "status"]);
+});
+
+test("oversized upstream JSON is discarded", async (t) => {
+  const stream = new ReadableStream({
+    start(controller) { controller.enqueue(new Uint8Array(1024 * 1024 + 1)); },
+  });
+  t.mock.method(globalThis, "fetch", async () => new Response(stream));
+  const response = await post("search", { name: "Movie.mkv", language: "en" });
+  assert.equal(response.status, 502);
+  assert.match((await response.json()).error, /too much data/);
+});
+
+test("the upstream deadline is reported as a timeout", async (t) => {
+  const timer = AbortSignal.timeout;
+  const deadline = new AbortController();
+  t.mock.method(AbortSignal, "timeout", (ms) => ms === 25000 ? deadline.signal : timer(ms));
+  const upstream = t.mock.method(globalThis, "fetch", async (_url, { signal }) => {
+    deadline.abort();
+    signal.throwIfAborted();
+  });
+  const response = await post("search", { name: "Movie.mkv", language: "en" });
+  assert.equal(response.status, 504);
+  assert.equal(upstream.mock.callCount(), 1);
 });

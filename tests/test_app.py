@@ -6,6 +6,7 @@ import pytest
 import requests
 
 import app
+import opensubtitles
 import provider
 from subtitle_downloader import calculate_hash
 
@@ -46,13 +47,15 @@ def test_landing_and_library_routes(client):
         assert "Load Local Video" in response.text
         assert 'href="/home"' in response.text
         assert 'href="/player"' in response.text
-        assert "nonce-" in response.headers["Content-Security-Policy"]
+        assert '<script type="module" src="/static/intro.js"></script>' in response.text
+        assert 'href="/static/intro.css"' in response.text
+        assert "script-src 'self'" in response.headers["Content-Security-Policy"]
 
     for path in ("/home", "/player"):
         response = client.get(path)
         assert response.status_code == 200
         assert 'id="homePage"' in response.text
-        assert "nonce-" not in response.headers["Content-Security-Policy"]
+        assert "script-src 'self'" in response.headers["Content-Security-Policy"]
 
 
 def test_config_is_private_and_optional(client):
@@ -152,7 +155,7 @@ def test_follow_search_redirect_without_reappending_params(client, monkeypatch):
     assert http.call_count == 2
     assert (
         http.call_args.args[1]
-        == provider.API_BASE + "/subtitles?languages=vi&query=interstellar"
+        == opensubtitles.API_BASE + "/subtitles?languages=vi&query=interstellar"
     )
     assert http.call_args.kwargs["params"] is None
     assert http.call_args.kwargs["headers"]["Api-Key"] == "test"

@@ -2,88 +2,16 @@
 
 import re
 from pathlib import Path
-from urllib.parse import urljoin, urlsplit
 
 import pysubs2
-import requests
 from charset_normalizer import from_bytes
 
-from subtitle_downloader import API_BASE, USER_AGENT, clean_filename, subtitle_score
-
-MAX_SUBTITLE = 4 * 1024 * 1024
-
-
-class Problem(Exception):
-    def __init__(self, message, status=400):
-        super().__init__(message)
-        self.status = status
-
-
-def api(endpoint, data, *, params=None, payload=None):
-    key = data.get("key", "").strip()
-    if not key or not re.fullmatch(r"[!-~]{1,512}", key):
-        raise Problem("Enter a valid OpenSubtitles API key.", 401)
-    headers = {"Api-Key": key, "User-Agent": USER_AGENT, "Accept": "application/json"}
-    if data.get("token"):
-        headers["Authorization"] = "Bearer " + data["token"]
-    endpoint_url = f"{API_BASE}/{endpoint}"
-    url = endpoint_url
-    for attempt in range(4):
-        response = requests.request(
-            "GET" if payload is None else "POST",
-            url,
-            params=params if attempt == 0 else None,
-            json=payload,
-            headers=headers,
-            timeout=(6, 25),
-            allow_redirects=False,
-        )
-        if (
-            endpoint != "subtitles"
-            or payload is not None
-            or response.status_code not in (301, 302, 303, 307, 308)
-        ):
-            break
-        # OpenSubtitles normalizes search queries via redirects. Only the query
-        # may change when resending the API key and optional login token.
-        location = response.headers.get("Location")
-        if not location:
-            raise Problem("Missing OpenSubtitles search redirect.", 502)
-        target = urlsplit(urljoin(url, location))
-        if target._replace(query="", fragment="").geturl() != endpoint_url:
-            raise Problem("Unexpected OpenSubtitles search redirect.", 502)
-        url = endpoint_url + "?" + target.query
-    else:
-        raise Problem("Too many OpenSubtitles search redirects.", 502)
-    if response.status_code in (401, 403):
-        if endpoint == "login":
-            raise Problem("Check your API key, username and password.", 401)
-        raise Problem("Check your API key or sign in again under API key.", 401)
-    if response.status_code in (406, 429):
-        raise Problem(
-            "OpenSubtitles request or download limit reached. Try again later.", 429
-        )
-    if response.status_code in (400, 404, 422) and params and "moviehash" in params:
-        # An unrecognized hash can still have good title matches.
-        return {"data": []}
-    if response.status_code != 200:
-        raise Problem(
-            f"OpenSubtitles returned HTTP {response.status_code}. Try again later.", 502
-        )
-    result = response.json()
-    if not isinstance(result, dict):
-        raise Problem("Unexpected response from OpenSubtitles.", 502)
-    return result
+from opensubtitles import MAX_SUBTITLE, Problem, api, authenticate, fetch_subtitle
+from subtitle_downloader import clean_filename, subtitle_score
 
 
 def login(data):
-    payload = {key: data.get(key) for key in ("username", "password")}
-    if not all(payload.values()):
-        raise Problem("Enter both your username and password to sign in.")
-    result = api("login", {"key": data.get("key", "")}, payload=payload)
-    if not result.get("token"):
-        raise Problem("OpenSubtitles did not return a login token.", 401)
-    return {"token": result["token"]}
+    return {"token": authenticate(data)}
 
 
 def title_params(filename):
@@ -171,34 +99,7 @@ def download(data):
     if type(file_id) is not int or file_id <= 0:
         raise Problem("Invalid subtitle file.")
     result = api("download", data, payload={"file_id": file_id, "sub_format": "srt"})
-    url = result.get("link") or ""
-    # The signed download URL needs no API key or login token.
-    for _ in range(4):
-        target = urlsplit(url)
-        host = target.hostname or ""
-        if target.scheme != "https" or not re.fullmatch(
-            r"(?:[\w-]+\.)*opensubtitles\.(com|org)", host
-        ):
-            raise Problem("Invalid subtitle download link.", 502)
-        with requests.get(
-            url,
-            stream=True,
-            allow_redirects=False,
-            timeout=(6, 25),
-            headers={"User-Agent": USER_AGENT},
-        ) as response:
-            if response.is_redirect:
-                url = urljoin(url, response.headers["Location"])
-                continue
-            if response.status_code != 200:
-                break
-            raw = bytearray()
-            for chunk in response.iter_content(65536):
-                raw.extend(chunk)
-                if len(raw) > MAX_SUBTITLE:
-                    raise Problem("Subtitle is too large to preview.")
-            return parse_subtitle(bytes(raw))
-    raise Problem("The subtitle file could not be downloaded.", 502)
+    return parse_subtitle(fetch_subtitle(result.get("link")))
 
 
 def parse_subtitle(raw):

@@ -3,6 +3,8 @@ name: Cloudflare Pages
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
 
 permissions:
   contents: read
@@ -39,7 +41,22 @@ jobs:
         run: uv run --script cloudflare/build.py
       - name: Compile the Pages Functions
         run: npx --yes "wrangler@$WRANGLER_VERSION" pages functions build --outdir "$RUNNER_TEMP/pages-functions"
+      - name: Compile the rate limiting Worker
+        run: npx --yes "wrangler@$WRANGLER_VERSION" deploy --config cloudflare/rate-limiter.jsonc --dry-run --outdir "$RUNNER_TEMP/rate-limiter"
+      - name: Smoke test the built Pages site and rate limiter
+        env:
+          SUBFRAME_HOSTED_TEST_URL: http://127.0.0.1:8788
+        run: |
+          npx --yes "wrangler@$WRANGLER_VERSION" pages dev --config wrangler.jsonc --config cloudflare/rate-limiter.jsonc --ip 127.0.0.1 --port 8788 > "$RUNNER_TEMP/pages-preview.log" 2>&1 &
+          preview_pid=$!
+          trap 'kill "$preview_pid" 2>/dev/null || true' EXIT
+          if ! curl --fail --silent --retry 20 --retry-delay 1 --retry-connrefused --output /dev/null "$SUBFRAME_HOSTED_TEST_URL/"; then
+            cat "$RUNNER_TEMP/pages-preview.log"
+            exit 1
+          fi
+          uv run --no-project --with pytest --with playwright python -m pytest -q tests/hosted_smoke.py
       - name: Save the Pages site for deployment
+        if: github.event_name == 'push'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: pages-site
@@ -48,6 +65,7 @@ jobs:
 
   deploy:
     name: Deploy to Cloudflare Pages
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: check
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -65,7 +83,7 @@ jobs:
         with:
           name: pages-site
           path: dist/
-      - name: Publish subframe-player
+      - name: Publish the rate limiter and subframe-player
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -74,4 +92,5 @@ jobs:
             echo '::error::Configure CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN in the production environment.'
             exit 1
           fi
+          npx --yes "wrangler@$WRANGLER_VERSION" deploy --config cloudflare/rate-limiter.jsonc
           npx --yes "wrangler@$WRANGLER_VERSION" pages deploy dist --project-name subframe-player --branch main --commit-hash "$GITHUB_SHA"
