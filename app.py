@@ -40,6 +40,12 @@ app.config["OFFLINE_DIR"] = (
     / "Subframe"
     / "Offline"
 )
+WAITRESS_OPTIONS = {
+    "host": "127.0.0.1",
+    "threads": 8,
+    "max_request_body_size": provider.MAX_SUBTITLE + 1024,
+    "outbuf_high_watermark": 2 * 1024 * 1024,
+}
 languages = provider.LANGUAGES
 movies = OrderedDict()
 lock = Lock()
@@ -489,11 +495,4 @@ if __name__ == "__main__":
     print(f"Starting Subframe at {url}  (Ctrl+C to stop)", flush=True)
     if args.open:
         Timer(1, webbrowser.open, args=[url]).start()
-    serve(
-        app,
-        host="127.0.0.1",
-        port=args.port,
-        threads=8,
-        max_request_body_size=provider.MAX_SUBTITLE + 1024,
-        outbuf_high_watermark=2097152,
-    )
+    serve(app, port=args.port, **WAITRESS_OPTIONS)

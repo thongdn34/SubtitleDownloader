@@ -1,5 +1,7 @@
 """Exercise the Stremio adapter against a local range-capable video server."""
 
+from contextlib import closing
+from http.client import HTTPConnection
 from pathlib import Path
 from threading import Event, Thread
 from time import monotonic, sleep
@@ -272,7 +274,7 @@ def test_waitress_plays_and_seeks_during_a_background_save(tmp_path, monkeypatch
     upstream_server = make_server("127.0.0.1", 0, source, threaded=True)
     upstream_thread = Thread(target=upstream_server.serve_forever, daemon=True)
     upstream_thread.start()
-    server = create_server(app.app, host="127.0.0.1", port=0, threads=8, asyncore_loop_timeout=0.1)
+    server = create_server(app.app, port=0, asyncore_loop_timeout=0.1, **app.WAITRESS_OPTIONS)
     thread = Thread(target=server.run, daemon=True)
     thread.start()
     origin = f"http://127.0.0.1:{server.effective_port}"
@@ -290,6 +292,14 @@ def test_waitress_plays_and_seeks_during_a_background_save(tmp_path, monkeypatch
         assert media.content == payload[1000:1200]
         probe = requests.get(origin + "/duration/" + movie, timeout=8)
         assert probe.status_code == 200 and probe.json()["duration"] > 0
+        with requests.get(origin + "/compatible/" + movie, params={"start": 14}, stream=True, timeout=8) as video:
+            assert video.status_code == 200
+            assert next(video.iter_content(16))[4:8] == b"ftyp"
+        with closing(HTTPConnection("127.0.0.1", int(server.effective_port), timeout=3)) as connection:
+            too_large = str(app.WAITRESS_OPTIONS["max_request_body_size"] + 1)
+            connection.request("POST", "/api/local", headers={**headers, "Content-Length": too_large})
+            with connection.getresponse() as rejection:
+                assert rejection.status == 413
         assert requests.get(origin + "/home", timeout=3).ok
         finish.set()
         assert wait_for_save(app.app.test_client(), queued.json()["job"], {"saved", "failed"})["state"] == "saved"
