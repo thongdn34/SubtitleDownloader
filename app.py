@@ -9,8 +9,9 @@ import secrets
 import subprocess
 import webbrowser
 from collections import OrderedDict
+from dataclasses import dataclass, field
 from pathlib import Path, PureWindowsPath
-from threading import Lock, Timer
+from threading import BoundedSemaphore, Event, Lock, Timer
 
 import requests
 from flask import (
@@ -26,12 +27,14 @@ from imageio_ffmpeg import get_ffmpeg_exe
 from waitress import serve
 
 import provider
+from offline import DEFAULT_QUOTA, GIB, OfflineSaves, valid_key
 from provider import Problem
-from stremio import Stream, local_request, video_type
+from stremio import Stream
 from subtitle_downloader import CONFIG_FILE, VIDEO_EXTENSIONS, calculate_hash
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = provider.MAX_SUBTITLE
+app.config["OFFLINE_QUOTA"] = DEFAULT_QUOTA
 app.config["OFFLINE_DIR"] = (
     Path(os.getenv("LOCALAPPDATA") or Path.home() / ".local" / "share")
     / "Subframe"
@@ -42,6 +45,23 @@ languages = json.loads(
 )
 movies = OrderedDict()
 lock = Lock()
+offline_saves = OfflineSaves()
+# Keep a separate allowance for FFmpeg's internal Stremio reads. With eight
+# Waitress threads, these three limits leave capacity for interactive requests.
+ffmpeg_slots = BoundedSemaphore(2)
+relay_slots = BoundedSemaphore(2)
+stream_slots = BoundedSemaphore(3)
+relay_token = secrets.token_urlsafe(24)
+transcode_lock = Lock()
+transcodes = {}
+
+
+@dataclass
+class Transcode:
+    revision: int
+    process: subprocess.Popen | None = None
+    cancelled: bool = False
+    finished: Event = field(default_factory=Event)
 
 
 @app.before_request
@@ -186,48 +206,45 @@ def save_stream():
     source, _ = movie(body().get("movie"))
     if not isinstance(source, Stream) or not source.size:
         raise Problem("A Stremio stream with a known size is required.")
-    folder = app.config["OFFLINE_DIR"]
-    suffix = Path(source.name).suffix.lower()
-    key = secrets.token_hex(24) + (suffix if suffix in VIDEO_EXTENSIONS else ".mkv")
-    temp = folder / (key + ".part")
-    with local_request("GET", source.url, timeout=60) as upstream:
-        if upstream.status_code != 200:
-            raise Problem("Stremio could not provide the complete video.", 502)
-        video_type(upstream)
-        try:
-            folder.mkdir(parents=True, exist_ok=True)
-            with temp.open("xb") as target:
-                for block in upstream.iter_content(256 * 1024):
-                    if target.tell() + len(block) > source.size:
-                        raise Problem("The stream size changed. Reopen the movie.")
-                    target.write(block)
-                if target.tell() != source.size:
-                    raise Problem("Incomplete stream. Try saving again.")
-            temp.rename(folder / key)
-        except requests.RequestException:
-            raise Problem("Stream interrupted. Check Stremio and try again.", 502)
-        except OSError:
-            raise Problem("Could not save the movie. Check free disk space.")
-        finally:
-            temp.unlink(missing_ok=True)
-    return {"key": key}
+    return offline_saves.start(source, app.config["OFFLINE_DIR"], app.config["OFFLINE_QUOTA"]), 202
 
 
 def offline_path():
     key = body().get("key", "")
-    if not re.fullmatch(r"[a-f0-9]{48}\.[a-z0-9]+", key) or (
-        Path(key).suffix not in VIDEO_EXTENSIONS
-    ):
+    if not valid_key(key):
         raise Problem("Invalid offline movie.")
     return app.config["OFFLINE_DIR"] / key
+
+
+@app.post("/api/offline/status")
+def offline_status():
+    return offline_saves.status(offline_path())
+
+
+@app.post("/api/offline/cancel")
+def cancel_offline():
+    return offline_saves.status(offline_path(), cancel=True)
+
+
+@app.get("/api/offline/usage")
+def offline_usage():
+    try:
+        saved, partial = offline_saves.usage(app.config["OFFLINE_DIR"])
+    except OSError:
+        raise Problem("Could not check offline storage.", 503) from None
+    return {"saved": saved, "partial": partial, "quota": app.config["OFFLINE_QUOTA"]}
 
 
 @app.post("/api/offline/open")
 def open_offline():
     path = offline_path()
-    if not path.is_file():
-        raise Problem("Offline copy missing. Reopen the stream in Stremio.", 404)
-    return {"id": register_movie(path, calculate_hash(path))}
+    try:
+        if not path.is_file():
+            raise FileNotFoundError
+        movie_hash = calculate_hash(path)
+    except FileNotFoundError:
+        raise Problem("Offline copy missing. Reopen the stream in Stremio.", 404) from None
+    return {"id": register_movie(path, movie_hash)}
 
 
 @app.post("/api/offline/remove")
@@ -243,7 +260,17 @@ def remove_offline():
 def media(identifier):
     path, _ = movie(identifier)
     if isinstance(path, Stream):
-        return path.media(request.method, request.headers.get("Range"))
+        internal = request.headers.get("X-Subframe-Relay") == relay_token
+        slots = relay_slots if internal else stream_slots
+        if not slots.acquire(blocking=False):
+            raise Problem("Stremio playback is busy. Close another stream and retry.", 503)
+        try:
+            response = path.media(request.method, request.headers.get("Range"))
+        except Exception:
+            slots.release()
+            raise
+        response.call_on_close(slots.release)
+        return response
     if not path.is_file():
         abort(404)
     return send_file(
@@ -269,6 +296,8 @@ def ffmpeg_input(identifier):
             "matroska,webm,mov,mp4,m4a,3gp,3g2,mj2,avi,asf,mpegts,mpeg",
             "-rw_timeout",
             "20000000",
+            "-headers",
+            f"X-Subframe-Relay: {relay_token}\r\n",
             "-i",
             f"http://127.0.0.1:{port}/media/{identifier}",
         ]
@@ -282,6 +311,8 @@ def ffmpeg(*args):
 @app.get("/duration/<identifier>")
 def duration(identifier):
     source = ffmpeg_input(identifier)
+    if not ffmpeg_slots.acquire(blocking=False):
+        raise Problem("Compatibility playback is busy. Close another player and retry.", 503)
     try:
         # FFmpeg exits nonzero when asked for metadata without an output file.
         probe = subprocess.run(
@@ -291,6 +322,8 @@ def duration(identifier):
         raise Problem("Video still buffering. Try compatibility mode again shortly.")
     except OSError:
         raise Problem("Could not start FFmpeg.")
+    finally:
+        ffmpeg_slots.release()
     match = re.search(rb"Duration: (\d+):(\d+):([\d.]+)", probe.stderr)
     if not match or b"Video:" not in probe.stderr:
         raise Problem("Cannot decode this video with FFmpeg.")
@@ -302,10 +335,44 @@ def duration(identifier):
 def compatible(identifier):
     source = ffmpeg_input(identifier)
     start = request.args.get("start", 0, type=float)
+    revision = request.args.get("revision", 0, type=int)
     if not math.isfinite(start) or start < 0:
         abort(400)
+    if request.method == "HEAD":
+        return Response(mimetype="video/mp4")
+
+    # A newer seek replaces the encoder for the same movie handle.
+    busy = "Compatibility playback is busy. Close another player or try again."
+    with transcode_lock:
+        previous = transcodes.get(identifier)
+        if previous:
+            if revision < previous.revision:
+                abort(409)
+            previous.cancelled = True
+            if previous.process and previous.process.poll() is None:
+                previous.process.kill()
+    if previous and not previous.finished.wait(0.25):
+        raise Problem(busy, 503)
+    transcode = Transcode(revision)
+    with transcode_lock:
+        if identifier in transcodes or not ffmpeg_slots.acquire(blocking=False):
+            raise Problem(busy, 503)
+        transcodes[identifier] = transcode
+
+    def release():
+        with transcode_lock:
+            if transcodes.get(identifier) is transcode:
+                del transcodes[identifier]
+                ffmpeg_slots.release()
+                transcode.finished.set()
 
     def stream():
+        try:
+            yield from encode()
+        finally:
+            release()
+
+    def encode():
         command = ffmpeg(
             "-loglevel",
             "error",
@@ -338,9 +405,12 @@ def compatible(identifier):
             "mp4",
             "pipe:1",
         )
-        with subprocess.Popen(
-            command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
-        ) as proc:
+        with transcode_lock:
+            if transcode.cancelled:
+                return
+            proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            transcode.process = proc
+        with proc:
             try:
                 while block := proc.stdout.read(65536):
                     yield block
@@ -348,7 +418,9 @@ def compatible(identifier):
                 if proc.poll() is None:
                     proc.kill()
 
-    return Response(stream(), mimetype="video/mp4")
+    response = Response(stream(), mimetype="video/mp4")
+    response.call_on_close(release)
+    return response
 
 
 @app.post("/api/login")
@@ -406,7 +478,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", default=8765, type=int)
     parser.add_argument("--open", action="store_true")
+    parser.add_argument("--offline-quota-gib", type=int, default=DEFAULT_QUOTA // GIB)
     args = parser.parse_args()
+    if args.offline_quota_gib <= 0:
+        parser.error("--offline-quota-gib must be greater than zero")
+    app.config["OFFLINE_QUOTA"] = args.offline_quota_gib * GIB
     url = f"http://127.0.0.1:{args.port}/"
     if args.open and already_running(url):
         webbrowser.open(url)

@@ -5,12 +5,17 @@ import {
   availability,
   checkpoint,
   forget,
+  formatSize,
   initLibrary,
-  persist,
+  loadSample,
+  pendingSaves,
   recordFor,
+  removeSampleCopy,
   renderLibrary,
   restore,
+  saveBrowserCopy,
   stopWatching,
+  updateOffline,
   watch,
 } from "./library.js";
 
@@ -366,17 +371,18 @@ function openPath(saved) {
 
 async function browse(file, saved) {
   if (!file) return;
-  if (!/\.(mkv|mp4|avi|mov|wmv|webm|m4v)$/i.test(file.name))
+  const name = saved?.name || file.name;
+  if (!/\.(mkv|mp4|avi|mov|wmv|webm|m4v)$/i.test(name))
     return message("Choose a movie file.");
   if (streaming) sourceMode(false);
   else clearMovie();
-  $("path").value = file.name;
-  const source = JSON.stringify([file.name, file.size, file.lastModified]);
+  $("path").value = name;
+  const source = JSON.stringify([name, file.size, file.lastModified]);
   const current = generation;
-  const entry = saved || (await recordFor(source, displayName(file.name)));
+  const entry = saved || (await recordFor(source, displayName(name)));
   if (current !== generation) return;
-  Object.assign(entry, { kind: "file", name: file.name });
-  selectMovie({ file, name: file.name, url: URL.createObjectURL(file) }, entry);
+  Object.assign(entry, { kind: "file", name });
+  selectMovie({ file, name, url: URL.createObjectURL(file) }, entry);
 }
 
 $("path").oninput = clearMovie;
@@ -649,16 +655,13 @@ async function route() {
     if (entry.sample) {
       const name = entry.title + ".mp4";
       $("path").value = name;
-      let url = "/static/samples/" + entry.id + ".mp4";
-      if (hosted) {
-        // Cloudflare static assets serve full files. A blob also supports browser seeking.
-        const response = await fetch(url);
-        if (!response.ok) throw Error("Could not load the sample movie.");
-        const sample = await response.blob();
-        if (current !== generation) return;
-        url = URL.createObjectURL(sample);
+      const { url, cached } = await loadSample(entry);
+      if (current !== generation) {
+        if (url.startsWith("blob:")) URL.revokeObjectURL(url);
+        return;
       }
       selectMovie({ name, url }, entry);
+      if (hosted) await updateOffline(entry, { cached });
     } else if (entry.path) {
       $("path").value = entry.path;
       await openPath(entry);
@@ -666,8 +669,15 @@ async function route() {
       sourceMode(true);
       $("streamUrl").value = entry.link;
       $("streamTitle").value = entry.title;
-      if (!entry.key) return openStream(entry);
       const token = generation;
+      if (entry.job && !entry.key) {
+        const saved = await post("offline/status", { key: entry.job }).catch(() => null);
+        if (token !== generation) return;
+        if (saved?.state === "saved") await updateOffline(entry, { key: saved.key, job: undefined });
+        else followSave(entry);
+      }
+      if (token !== generation) return;
+      if (!entry.key) return openStream(entry);
       try {
         const data = await post("offline/open", { key: entry.key });
         if (token !== generation) return;
@@ -678,15 +688,14 @@ async function route() {
       } catch (error) {
         if (token !== generation) return;
         if (error.status === 404) {
-          delete entry.key;
-          await persist(entry);
+          await updateOffline(entry, { key: undefined });
         }
         message(error.message);
       }
     } else if (file) browse(file, entry);
     else
       throw Error(
-        "This video is no longer in browser storage. Browse for the original file.",
+        "Browse for the original file to resume this movie.",
       );
   } catch (error) {
     if (current === generation) message(error.message);
@@ -726,39 +735,76 @@ $("sourceForm").onsubmit = async (event) => {
   $("openSource").disabled = false;
 };
 
+const monitoredSaves = new Set();
+
+function saveProgress(entry, state) {
+  entry.saveState = state;
+  if (movie?.entry.id === entry.id) {
+    movie.entry.saveState = state;
+    availability(movie.entry);
+  }
+}
+
+async function switchToSavedMovie(entry, key) {
+  const playingMovie = movie;
+  if (playingMovie?.entry.id !== entry.id || !playingMovie.stream) return;
+  const local = await post("offline/open", { key });
+  if (movie !== playingMovie) return;
+  const playing = !$("video").paused;
+  checkpoint();
+  Object.assign(movie, { movie: local.id, url: "/media/" + local.id, stream: false });
+  loadAtPosition(movie, movie.entry);
+  if (playing) $("play").click();
+}
+
+async function followSave(entry) {
+  const job = entry.job;
+  if (!job || monitoredSaves.has(job)) return;
+  monitoredSaves.add(job);
+  try {
+    while (true) {
+      let result;
+      try {
+        result = await post("offline/status", { key: job });
+      } catch (error) {
+        if (error.status === 404) result = { state: "failed", error: error.message };
+      }
+      if (result) {
+        saveProgress(entry, result);
+        if (["saved", "cancelled", "failed"].includes(result.state)) {
+          await updateOffline(entry, { job: undefined, key: result.key });
+          saveProgress(entry, undefined);
+          renderLibrary();
+          if (result.state === "saved") await switchToSavedMovie(entry, result.key);
+          if (result.error) message(result.error);
+          return;
+        }
+      }
+      await new Promise((resolve) => setTimeout(resolve, result ? 750 : 2500));
+    }
+  } catch (error) {
+    message(error.message);
+  } finally {
+    monitoredSaves.delete(job);
+  }
+}
+
 $("saveOffline").onclick = async () => {
-  const { entry, movie: id } = movie;
-  if (entry.saving || entry.key) return;
-  const size = (entry.size / 1024 ** 3).toFixed(2);
-  if (!entry.size)
-    return message("Stremio did not provide a size. Try a different stream.");
-  if (
-    !window.confirm(
-      "Save a " +
-        size +
-        " GiB copy on this computer for offline playback? Keep this tab open until it finishes.",
-    )
-  )
-    return;
+  if (!movie) return;
+  const { entry, movie: id, file } = movie;
+  if (entry.saving || entry.job || entry.key || entry.cached) return;
+  if (!file && !entry.size) return message("Stremio did not provide a size. Try a different stream.");
+  if (!file && !window.confirm("Save a " + formatSize(entry.size) + " copy for offline playback?")) return;
   message();
   entry.saving = true;
   availability(entry);
   try {
-    const result = await post("offline/save", { movie: id });
-    entry.key = result.key;
-    await persist(entry);
-    // Switch the active player to disk before the user disconnects Stremio.
-    if (movie?.entry === entry && movie.stream) {
-      const local = await post("offline/open", { key: entry.key });
-      if (movie?.entry === entry && movie.stream) {
-        const playing = !$("video").paused;
-        checkpoint();
-        movie.movie = local.id;
-        movie.url = "/media/" + local.id;
-        movie.stream = false;
-        loadAtPosition(movie, entry);
-        if (playing) $("play").click();
-      }
+    if (file) await saveBrowserCopy(entry, file);
+    else {
+      const result = await post("offline/save", { movie: id });
+      await updateOffline(entry, { job: result.job });
+      saveProgress(entry, result);
+      followSave(entry);
     }
   } catch (error) {
     message(error.message);
@@ -769,12 +815,42 @@ $("saveOffline").onclick = async () => {
   }
 };
 
+async function cancelSave(entry) {
+  if (!entry?.job) return;
+  try {
+    const result = await post("offline/cancel", { key: entry.job });
+    saveProgress(entry, result);
+    followSave(entry);
+  } catch (error) {
+    message(error.message);
+  }
+}
+
+$("cancelOffline").onclick = () => cancelSave(movie?.entry);
+$("moviesGrid").addEventListener("cancel-save", ({ detail }) => cancelSave(detail));
+$("moviesGrid").addEventListener("remove-copy", async ({ detail: entry }) => {
+  try {
+    if (entry.key) {
+      await post("offline/remove", { key: entry.key });
+      await updateOffline(entry, { key: undefined });
+    } else if (entry.sample) {
+      await removeSampleCopy(entry);
+    } else {
+      await updateOffline(entry, { cached: false, copyBytes: 0 }, null);
+    }
+    renderLibrary();
+  } catch (error) {
+    message(error.message);
+  }
+});
+
 $("moviesGrid").addEventListener("forget", async ({ detail: entry }) => {
   message();
-  if (entry.saving)
-    return message("Wait for the offline copy to finish saving first.");
+  if (entry.job || entry.saving)
+    return message("Cancel the offline save or wait for it to finish before removing this movie.");
   try {
     if (entry.key) await post("offline/remove", { key: entry.key });
+    if (entry.sample && entry.cached) await removeSampleCopy(entry);
     await forget(entry);
   } catch (error) {
     message(error.message);
@@ -803,3 +879,4 @@ if (hosted && "serviceWorker" in navigator) {
 }
 await initLibrary();
 route();
+if (!hosted) pendingSaves().then((entries) => entries.forEach(followSave)).catch(() => {});

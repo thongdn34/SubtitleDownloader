@@ -68,7 +68,7 @@ document.addEventListener("keydown", (event) => {
 const tips = [
   [
     /offline|save|history|previous|resume/i,
-    hosted ? "Reopen a saved movie from Home in this browser. Keep site data to retain your videos and position." : "Open a movie from Home to resume. Keep pasted files at their original location. For streams, choose Save offline in Player and wait for confirmation before closing Stremio.",
+    hosted ? "Choose Save offline in Player, then reopen the movie from Home in this browser." : "Keep pasted files at their original location. Choose Save offline for a browsed file or stream, then reopen it from Home.",
   ],
   [
     /stream|stremio|link/i,

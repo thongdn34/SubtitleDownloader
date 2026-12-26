@@ -6,7 +6,7 @@ Subframe previews local movies with subtitles from OpenSubtitles.com in a hosted
 
 Open the [hosted Subframe player](https://subframe-player.pages.dev/player) and choose **Browse**, or drop a movie onto the page. Video decoding and movie hashing happen on your device. Use **Load subtitle** for a local SRT, WebVTT, ASS or SSA file. To search OpenSubtitles, enter your consumer key and optionally sign in. The Cloudflare Pages Function forwards matching information and credentials to OpenSubtitles. Subtitle downloads count against the provider’s quota.
 
-Visit Home or Player online once so the offline assets can finish caching. Once a movie shows **Available offline**, you can reopen it in the same browser profile with its saved captions and timing. Available disk space and browser storage settings affect offline use. The browser supports the media codecs installed on your device. Pasted paths, Stremio and FFmpeg compatibility playback are available in the local edition below.
+Visit Home or Player online once so the offline assets can finish caching. Choose **Save offline** to keep a browser copy of a browsed or dropped movie. Sample videos cache individually when you open them. Once a movie shows **Available offline**, you can reopen it in the same browser profile with its saved captions and timing. Available disk space and browser storage settings affect offline use. The browser supports the media codecs installed on your device. Pasted paths, Stremio and FFmpeg compatibility playback are available in the local edition below.
 
 ### Deploy a browser build
 
@@ -57,9 +57,9 @@ On Home, use **Open movie** to browse, its arrow to paste a path, or **Stremio l
 Keep Subframe running on this computer. Watching offline works without internet or an OpenSubtitles key. Searching for new subtitles still needs internet.
 
 - **Pasted paths** reuse the original file. Leave it at the same path. This is the easiest way to watch large movies without using extra disk space.
-- **Browsed and dropped videos** are copied into this browser's IndexedDB for replay. Wait for **Available offline**. Browser storage limits and private mode may prevent saving or clear saved copies.
-- **Stremio** requires an explicit **Save offline** for streams that report a file size. Confirm the size and keep the tab and Stremio open until **Saved stream** appears. Open the movie from Home to play the saved copy without Stremio. On Windows these copies live in `%LOCALAPPDATA%\Subframe\Offline`.
-- **History** stores paths or links, a frame thumbnail, position, the selected subtitle and its timing locally in this browser. Use the trash icon to remove an entry and its offline copy. This leaves the original video intact. Remove saved streams before clearing site data, since clearing browser data alone leaves downloaded files on disk. An interrupted server shutdown may leave a partial `.part` file in the offline folder.
+- **Browsed and dropped videos** play immediately. Choose **Save offline** to copy the video into IndexedDB. Without a copy, browse for the original to resume with saved captions and progress. Browser storage limits and private mode can affect saved copies.
+- **Stremio** saves run one at a time in the desktop app, with up to four active or queued saves. Check progress or cancel from Player. Keep Subframe and Stremio running until **Saved stream** appears. You can reopen the tab while a save is in progress. On Windows these copies live in `%LOCALAPPDATA%\Subframe\Offline`. The desktop storage limit defaults to 40 GiB and reserves 512 MiB of free disk space. Set a different limit with `app.py --offline-quota-gib 60`.
+- **History** shows eight movies per page and keeps thumbnails, playback position, and subtitle settings locally. Choose **Offline** on Home to see storage usage and remove individual offline copies while keeping playback history. The trash icon removes both the entry and its copy. Remove saved streams before clearing site data, since browser data and desktop copies are stored separately. If the desktop app exits mid-save, you can delete leftover `.part` files after closing it.
 
 The theme menu remembers Dark, Light or System. The help bubble answers common questions locally. If a support provider is available, set the `SUBFRAME_CHAT_URL` environment variable to its HTTPS chat page to add a live chat link. The viewer stories are illustrative.
 
@@ -87,7 +87,7 @@ Subframe relays video through your computer and only saves a stream copy when yo
 ## Playback and privacy
 
 - The movie stays on this computer. Browse and drag-and-drop use a browser file URL. Pasted paths use a local stream with byte-range seeking.
-- MP4, MKV, AVI, MOV, WMV, WebM and M4V are accepted. Codec support depends on the browser. For unsupported files, paste the full path so Subframe can automatically try FFmpeg. If audio is missing, select **Local playback** and choose compatibility mode. FFmpeg uses local CPU to stream H.264/AAC at up to 720p. It leaves the source file unchanged.
+- MP4, MKV, AVI, MOV, WMV, WebM and M4V are accepted. Codec support depends on the browser. For unsupported files, paste the full path so Subframe can automatically try FFmpeg. If audio is missing, select **Local playback** and choose compatibility mode. FFmpeg uses local CPU to stream H.264/AAC at up to 720p. The desktop app allows two concurrent FFmpeg operations and reserves separate capacity for their Stremio reads.
 - Only the local server receives file paths. OpenSubtitles receives search metadata (language, movie hash or title and episode information), your API key and, if supplied, account authentication. Downloads use the selected subtitle file ID.
 - The web app keeps your key and login token in tab memory. Refresh, close the tab or select **Clear key** to forget them.
 - The local server listens only on 127.0.0.1. Run it on a trusted computer and do not expose it through a proxy or tunnel.

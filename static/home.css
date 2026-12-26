@@ -395,18 +395,22 @@ progress::-moz-progress-bar {
 .caption small {
   font-size: 13px;
 }
-.movie-card > button {
+.movie-actions {
+  display: flex;
   color: var(--muted);
   position: absolute;
   bottom: 19px;
   right: 0;
+}
+.movie-actions button {
+  color: inherit;
   padding: 5px;
 }
-.movie-card > button:hover {
+.movie-actions button:hover {
   background: var(--hover);
   color: var(--text);
 }
-.movie-card > button .icon {
+.movie-actions .icon {
   width: 16px;
 }
 .as-list {
@@ -434,13 +438,26 @@ progress::-moz-progress-bar {
   bottom: 4px;
   right: 5px;
 }
-.as-list .movie-card > button {
+.as-list .movie-actions {
   bottom: 50%;
   transform: translateY(50%);
 }
-#expandHistory,
+#offlineUsage {
+  color: var(--muted);
+}
+.history-pages {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+}
+.history-pages button {
+  margin-top: 24px;
+}
 #moreQuotes {
   margin: 24px auto 0;
+}
+.movie-card:has(.remove-copy:not([hidden])) .caption {
+  margin-right: 56px;
 }
 #stremio {
   margin-top: 40px;
@@ -630,8 +647,12 @@ footer {
   color: var(--muted);
   font-size: 13px;
 }
-#saveOffline {
+#saveOffline, #cancelOffline {
   margin-left: auto;
+}
+#offlineProgress {
+  width: min(160px, 100%);
+  accent-color: var(--accent);
 }
 #availability + .workspace {
   margin-top: 20px;
@@ -869,7 +890,7 @@ footer {
   .caption span {
     gap: 5px;
   }
-  .movie-card > button {
+  .movie-actions {
     bottom: 12px;
     right: -6px;
   }

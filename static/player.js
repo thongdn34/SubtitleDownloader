@@ -19,6 +19,7 @@ let offset = 0;
 let delay = 0;
 let compatible = false;
 let scrubbing = false;
+let revision = 0, retryTimer, retryCount = 0, resumeOnRetry = false;
 
 export function clock(value) {
   const n = Math.floor(value || 0);
@@ -121,7 +122,10 @@ function videoError(message = "") {
   $("videoError").hidden = !message;
 }
 
-function loadSource(start = 0, play = false) {
+function loadSource(start = 0, play = false, attempt = 0) {
+  clearTimeout(retryTimer);
+  retryCount = attempt;
+  resumeOnRetry = play;
   videoError();
   offset = compatible ? start : 0;
   $("mode").querySelector("span").textContent = compatible
@@ -135,7 +139,7 @@ function loadSource(start = 0, play = false) {
   if (movie.stream) screen.classList.add("buffering");
   video.preload = compatible && !movie.stream ? "auto" : "metadata";
   video.src = compatible
-    ? "/compatible/" + movie.movie + "?start=" + offset
+    ? "/compatible/" + movie.movie + "?start=" + offset + "&revision=" + ++revision
     : movie.url;
   if (!compatible && start) video.currentTime = start;
   rebuild();
@@ -158,6 +162,7 @@ function seekTo(position) {
 }
 
 export function setMovie(next) {
+  clearTimeout(retryTimer);
   video.pause();
   playbackState();
   if (movie?.url.startsWith("blob:")) URL.revokeObjectURL(movie.url);
@@ -218,6 +223,7 @@ async function switchMode() {
 }
 
 async function playVideo() {
+  if (compatible) resumeOnRetry = true;
   try {
     await video.play();
   } catch (error) {
@@ -232,9 +238,12 @@ function toggle() {
     return $("movies").click();
   }
   if (video.paused) {
-    if (video.ended && compatible) return loadSource(0, true);
+    if (compatible && (video.ended || video.error)) return loadSource(video.ended ? 0 : offset, true);
     playVideo();
-  } else video.pause();
+  } else {
+    resumeOnRetry = false;
+    video.pause();
+  }
 }
 
 function wake() {
@@ -255,13 +264,19 @@ function playbackState() {
 
 video.onerror = () => {
   if (!movie || !video.error) return;
+  if (compatible && retryCount < 2) {
+    const start = offset;
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(() => loadSource(start, resumeOnRetry, retryCount + 1), 250);
+    return;
+  }
   if (!compatible && movie.movie) switchMode();
   else
     videoError(
       hosted
         ? "This browser cannot play this file. Try an MP4 with H.264 video and AAC audio."
         : compatible
-        ? "FFmpeg could not play this movie."
+        ? "FFmpeg could not play this movie. Close other compatibility players and press Play to retry."
         : "Unsupported format. Paste the full movie path to try local FFmpeg playback.",
     );
 };

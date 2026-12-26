@@ -196,6 +196,18 @@ def reopen(page):
 def test_resume_local_caption_and_remove_history(page, browse):
     if browse:
         page.set_input_files("#movies", SAMPLE)
+        playwright.expect(page.locator("#offlineStatus")).to_contain_text("Save a browser copy")
+        assert page.evaluate("""async () => {
+          const db = await new Promise(resolve => {
+            const request = indexedDB.open('subframe');
+            request.onsuccess = () => resolve(request.result);
+          });
+          return new Promise(resolve => {
+            const request = db.transaction('files').objectStore('files').count();
+            request.onsuccess = () => { db.close(); resolve(request.result); };
+          });
+        }""") == 0
+        page.click("#saveOffline")
         playwright.expect(page.locator("#offlineStatus")).to_contain_text(
             "Browser storage"
         )
@@ -220,10 +232,60 @@ def test_resume_local_caption_and_remove_history(page, browse):
     assert page.inner_text("#delay") == "0.1s"
     assert page.get_attribute("#captions", "aria-pressed") == "false"
     page.click('nav a[href="/home"]')
-    page.click(".movie-card button")
+    if browse:
+        page.click("#offlineOnly")
+        page.click(".movie-card .remove-copy")
+        playwright.expect(page.locator("#noOffline")).to_be_visible()
+        page.click("#offlineOnly")
+        playwright.expect(page.locator(".movie-card a")).to_have_count(1)
+    page.click(".movie-card .forget-movie")
     page.click("#confirmRemoval")
     playwright.expect(page.locator("#libraryTitle")).to_have_text("Sample movies")
     assert SAMPLE.exists()
+
+
+def test_legacy_watch_history_is_paged_and_saved_files_still_open(page):
+    origin = page.url.rsplit("/", 1)[0]
+    page.goto(origin + "/")
+    page.evaluate("""async () => {
+      const clip = await (await fetch('/static/samples/1851190.mp4')).blob();
+      await new Promise((resolve, reject) => {
+        const request = indexedDB.deleteDatabase('subframe');
+        request.onsuccess = resolve;
+        request.onerror = reject;
+        request.onblocked = reject;
+      });
+      await new Promise((resolve, reject) => {
+        const request = indexedDB.open('subframe', 1);
+        request.onupgradeneeded = () => {
+          const movies = request.result.createObjectStore('movies');
+          const files = request.result.createObjectStore('files');
+          const captions = request.result.createObjectStore('captions');
+          for (let n = 1; n <= 11; n++) {
+            const id = String(n);
+            movies.put({ id, updated: n, name: 'clip.mp4', title: 'Old movie ' + id,
+              source: JSON.stringify(['clip.mp4', clip.size, n]), kind: 'file', cached: n === 1 }, id);
+          }
+          files.put(clip, '1');
+          captions.put({ name: 'Old captions', data: { cues: [[0, 6, 'Still here']] } }, '1');
+        };
+        request.onsuccess = () => { request.result.close(); resolve(); };
+        request.onerror = reject;
+      });
+    }""")
+    page.goto(origin + "/home")
+    playwright.expect(page.locator(".movie-card a")).to_have_count(8)
+    playwright.expect(page.locator(".movie-card h3").first).to_have_text("Old movie 11")
+    page.click("#expandHistory")
+    playwright.expect(page.locator(".movie-card a")).to_have_count(3)
+    page.click("#previousHistory")
+    playwright.expect(page.locator(".movie-card a")).to_have_count(8)
+    page.click("#offlineOnly")
+    playwright.expect(page.locator(".movie-card h3")).to_have_count(1)
+    playwright.expect(page.locator(".movie-card h3")).to_have_text("Old movie 1")
+    page.click(".movie-card a")
+    playwright.expect(page.locator("#trackName")).to_have_text("Old captions")
+    playwright.expect(page.locator("#offlineStatus")).to_contain_text("Browser storage")
 
 
 def test_subtitle_source_and_result_icons(page):
@@ -255,6 +317,8 @@ def test_subtitle_source_and_result_icons(page):
 
     page.set_input_files("#movies", SAMPLE)
     page.wait_for_selector("#availability")
+    page.click("#saveOffline")
+    playwright.expect(page.locator("#offlineStatus")).to_contain_text("Browser storage")
     source = page.locator("#trackSource")
     playwright.expect(source).to_be_hidden()
     search()

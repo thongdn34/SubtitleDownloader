@@ -25,8 +25,12 @@
       </div>
     </div>
     <div id="moviesGrid" class="movies-grid"></div>
-    <p id="noOffline" hidden>No offline movies yet. Open a local video{% if not hosted %} or choose Save offline while streaming{% endif %}.</p>
-    <button id="expandHistory" class="outlined" hidden>Show all</button>
+    <p id="noOffline" hidden>No offline movies yet. Choose Save offline in Player.</p>
+    <p id="offlineUsage" hidden></p>
+    <div class="history-pages" aria-label="Watch history pages">
+      <button id="previousHistory" class="outlined" hidden>Previous</button>
+      <button id="expandHistory" class="outlined" hidden>Next</button>
+    </div>
     <template id="tile">
       <article class="movie-card">
         <a>
@@ -41,7 +45,10 @@
             <span>{{icon("hard-drive")}}<small></small></span>
           </div>
         </a>
-        <button title="Remove from history">{{icon("trash-2")}}</button>
+        <div class="movie-actions">
+          <button class="remove-copy" hidden>{{icon("x")}}</button>
+          <button class="forget-movie" title="Remove from history">{{icon("trash-2")}}</button>
+        </div>
       </article>
     </template>
   </section>
@@ -94,7 +101,7 @@
     {% set features = [
       [("folder-open","Local video","Open a movie from your device or drop it into the player." if hosted else "Browse or drop a movie, or paste a full file path for FFmpeg support."),(("monitor-play","Browser playback","Watch MP4 or WebM when your browser supports the video and audio codecs.") if hosted else ("radio","Stremio streams","Play a stream from the Stremio desktop app using its local link.")),("history","Watch history","Pick up where you left off with a thumbnail and saved playback position.")],
       [("search","Find a match","Use your OpenSubtitles key to search by movie hash or title."),("file-text","Load your own","Bring an SRT, VTT, ASS or SSA file and preview it alongside your movie."),("clock-3","Adjust timing","Shift captions by a tenth of a second at a time. Your original file stays intact.")],
-      [("hard-drive","Keep movies local","Movies are stored on this device when browser storage is available." if hosted else "Pasted paths use the original video. Browsed movies use browser storage when available."),(("history","Resume playback","Choose a saved movie on Home to continue in this browser.") if hosted else ("download","Save a stream","Choose Save offline in Player while Stremio is running to keep a copy on this computer.")),("captions","Keep your captions","Reopen a movie with the same subtitle track and timing, even without internet.")]
+      [("hard-drive","Keep movies local","Choose Save offline in Player to keep a browser copy of a video." if hosted else "Pasted paths use the original file. Choose Save offline to keep a browser copy of a browsed video."),(("history","Resume playback","Choose a saved movie on Home to continue in this browser.") if hosted else ("download","Save a stream","Choose Save offline in Player while Stremio is running to keep a copy on this computer.")),("captions","Keep your captions","Reopen a movie with the same subtitle track and timing, even without internet.")]
     ] %}
     {% for group in features %}
       <div class="cards" data-panel="features" {% if not loop.first %}hidden{% endif %}>

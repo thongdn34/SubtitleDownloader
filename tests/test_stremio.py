@@ -1,14 +1,18 @@
 """Exercise the Stremio adapter against a local range-capable video server."""
 
-from threading import Thread
+from pathlib import Path
+from threading import Event, Thread
+from time import monotonic, sleep
 from unittest.mock import MagicMock
 
 import pytest
 import requests
-from flask import Flask, redirect, send_file
+from flask import Flask, redirect, request, send_file
+from waitress import create_server
 from werkzeug.serving import make_server
 
 import app
+import offline
 import provider
 import stremio
 from subtitle_downloader import calculate_hash
@@ -20,6 +24,16 @@ LINK = f"http://127.0.0.1:11470/{INFO_HASH}/0"
 
 def post(client, endpoint, **data):
     return client.post("/api/" + endpoint, headers=HEADERS, json=data)
+
+
+def wait_for_save(client, key, states):
+    deadline = monotonic() + 5
+    while monotonic() < deadline:
+        snapshot = post(client, "offline/status", key=key).json
+        if snapshot["state"] in states:
+            return snapshot
+        sleep(0.02)
+    pytest.fail(f"Save did not enter {states}: {snapshot}")
 
 
 @pytest.fixture()
@@ -48,6 +62,7 @@ def service(tmp_path, monkeypatch):
     worker = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02})
     worker.start()
     monkeypatch.setattr(stremio, "ORIGIN", f"http://127.0.0.1:{server.server_port}")
+    monkeypatch.setattr(app, "offline_saves", offline.OfflineSaves())
     try:
         yield app.app.test_client(), video
     finally:
@@ -138,9 +153,13 @@ def test_offline_stream_survives_restart_and_supports_seeking(
     source = post(client, "stream", url=LINK).json
     assert source["size"] == original.stat().st_size
     result = post(client, "offline/save", movie=source["id"])
-    key = result.json["key"]
+    assert result.status_code == 202
+    saved = wait_for_save(client, result.json["job"], {"saved", "failed"})
+    key = saved["key"]
     assert (folder / key).read_bytes() == original.read_bytes()
     monkeypatch.setattr(app, "movies", app.OrderedDict())
+    monkeypatch.setattr(app, "offline_saves", offline.OfflineSaves())
+    assert post(client, "offline/status", key=key).json["state"] == "saved"
     http = MagicMock(side_effect=AssertionError("Unexpected network request"))
     monkeypatch.setattr(requests.Session, "request", http)
     reopened = post(client, "offline/open", key=key).json["id"]
@@ -166,7 +185,10 @@ def test_incomplete_download_never_becomes_an_offline_video(
     monkeypatch.setitem(app.app.config, "OFFLINE_DIR", folder)
     identifier = post(client, "stream", url=LINK).json["id"]
     app.movie(identifier)[0].size += difference
-    assert post(client, "offline/save", movie=identifier).status_code == 400
+    queued = post(client, "offline/save", movie=identifier)
+    assert queued.status_code == 202
+    failed = wait_for_save(client, queued.json["job"], {"failed"})
+    assert failed["error"]
     assert not list(folder.iterdir())
 
 
@@ -179,3 +201,102 @@ def test_offline_operations_do_not_accept_paths(service, tmp_path, monkeypatch):
     identifier = post(client, "open", path=str(original)).json["id"]
     assert post(client, "offline/save", movie=identifier).status_code == 400
     assert original.is_file()
+
+
+def test_queue_reserves_space_and_cancels_without_leaving_partial_files(tmp_path, monkeypatch):
+    manager = offline.OfflineSaves()
+    monkeypatch.setattr(app, "offline_saves", manager)
+    monkeypatch.setitem(app.app.config, "OFFLINE_DIR", tmp_path)
+    client = app.app.test_client()
+    sleeping, resume = Event(), Event()
+
+    def chunks(_):
+        yield b"12"
+        sleeping.set()
+        assert resume.wait(6)
+        yield b"34"
+
+    response = MagicMock(status_code=200, headers={"Content-Type": "video/mp4"})
+    response.__enter__.return_value = response
+    response.iter_content.side_effect = chunks
+    get = MagicMock(return_value=response)
+    monkeypatch.setattr(offline, "local_request", get)
+    first = app.register_movie(stremio.Stream(LINK, "one.mp4", 4, "One"))
+    second = app.register_movie(stremio.Stream(LINK + "?second", "two.mp4", 4, "Two"))
+    monkeypatch.setitem(app.app.config, "OFFLINE_QUOTA", 6)
+    initial = post(client, "offline/save", movie=first).json
+    try:
+        assert sleeping.wait(5)
+        job = initial["job"]
+        assert post(client, "offline/status", key=job).json["received"] == 2
+        assert post(client, "offline/save", movie=first).json["job"] == job
+        assert post(client, "offline/save", movie=second).status_code == 409
+        monkeypatch.setitem(app.app.config, "OFFLINE_QUOTA", 24)
+        more = [second] + [
+            app.register_movie(stremio.Stream(f"{LINK}?{n}", "next.mp4", 4, "Next"))
+            for n in range(3)
+        ]
+        queued = [post(client, "offline/save", movie=key) for key in more]
+        assert [result.status_code for result in queued] == [202, 202, 202, 429]
+        for result in queued[:-1]:
+            assert result.json["state"] == "queued"
+            cancelled = post(client, "offline/cancel", key=result.json["job"])
+            assert cancelled.json["state"] == "cancelled"
+        assert post(client, "offline/cancel", key=job).json["state"] == "cancelling"
+    finally:
+        resume.set()
+    assert wait_for_save(client, job, {"cancelled"})["received"] == 2
+    assert not list(tmp_path.iterdir())
+    get.assert_called_once()
+
+
+def test_waitress_plays_and_seeks_during_a_background_save(tmp_path, monkeypatch):
+    source = Flask("range-source")
+    sample = Path(app.app.static_folder) / "samples" / "1851190.mp4"
+    payload = sample.read_bytes()
+    saving, finish = Event(), Event()
+
+    @source.get(f"/{INFO_HASH}/0")
+    def upstream():
+        if request.headers.get("Range") or request.method == "HEAD":
+            return send_file(sample, mimetype="video/mp4", conditional=True)
+
+        def slow():
+            yield payload[:256 * 1024]
+            saving.set()
+            if finish.wait(15):
+                yield payload[256 * 1024:]
+
+        return source.response_class(slow(), mimetype="video/mp4", headers={"Content-Length": len(payload)})
+
+    upstream_server = make_server("127.0.0.1", 0, source, threaded=True)
+    upstream_thread = Thread(target=upstream_server.serve_forever, daemon=True)
+    upstream_thread.start()
+    server = create_server(app.app, host="127.0.0.1", port=0, threads=8, asyncore_loop_timeout=0.1)
+    thread = Thread(target=server.run, daemon=True)
+    thread.start()
+    origin = f"http://127.0.0.1:{server.effective_port}"
+    stream_url = f"http://127.0.0.1:{upstream_server.server_port}/{INFO_HASH}/0"
+    movie = app.register_movie(stremio.Stream(stream_url, sample.name, len(payload), "Sample"))
+    monkeypatch.setattr(app, "offline_saves", offline.OfflineSaves())
+    monkeypatch.setitem(app.app.config, "OFFLINE_DIR", tmp_path)
+    headers = {"Origin": origin, "X-Subframe": "1"}
+    try:
+        queued = requests.post(origin + "/api/offline/save", headers=headers, json={"movie": movie}, timeout=3)
+        assert queued.status_code == 202
+        assert saving.wait(4)
+        media = requests.get(origin + "/media/" + movie, headers={"Range": "bytes=1000-1199"}, timeout=3)
+        assert media.status_code == 206
+        assert media.content == payload[1000:1200]
+        probe = requests.get(origin + "/duration/" + movie, timeout=8)
+        assert probe.status_code == 200 and probe.json()["duration"] > 0
+        assert requests.get(origin + "/home", timeout=3).ok
+        finish.set()
+        assert wait_for_save(app.app.test_client(), queued.json()["job"], {"saved", "failed"})["state"] == "saved"
+    finally:
+        finish.set()
+        server.task_dispatcher.shutdown()
+        server.close()
+        thread.join(3)
+        upstream_server.shutdown()
+        upstream_server.server_close()

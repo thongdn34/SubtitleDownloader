@@ -28,17 +28,23 @@ shutil.copytree(ROOT / "static", OUT / "static", dirs_exist_ok=True)
 shutil.copyfile(ROOT / "cloudflare/_headers", OUT / "_headers")
 (OUT / "_redirects").write_text("/how-it-works / 301\n/how-it-works.html / 301\n")
 paths = ["/", "/home", "/player"]
+sample_videos = []
 digest = hashlib.sha256()
 for filename in ("index.html", "home.html", "player.html"):
     digest.update((OUT / filename).read_bytes())
 for asset in sorted((ROOT / "static").rglob("*")):
     if asset.is_file():
         path = "/" + asset.relative_to(ROOT).as_posix()
-        paths.append(path)
+        if path.startswith("/static/samples/") and asset.suffix == ".mp4":
+            sample_videos.append(path)
+        else:
+            paths.append(path)
         digest.update(path.encode())
         digest.update(asset.read_bytes())
 worker = (ROOT / "cloudflare/offline.js").read_text()
 digest.update(worker.encode())
 (OUT / "sw.js").write_text(
-    worker.replace("__VERSION__", digest.hexdigest()[:16]).replace("__ASSETS__", json.dumps(paths))
+    worker.replace("__VERSION__", digest.hexdigest()[:16])
+    .replace("__ASSETS__", json.dumps(paths))
+    .replace("__SAMPLE_VIDEOS__", json.dumps(sample_videos))
 )

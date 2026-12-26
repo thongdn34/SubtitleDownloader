@@ -76,7 +76,9 @@
         <input type="file" id="movies" accept=".mkv,.mp4,.avi,.mov,.wmv,.webm,.m4v" hidden>
         <div id="availability" hidden>
           <span id="offlineStatus" role="status"></span>
+          <progress id="offlineProgress" aria-label="Offline save progress" hidden></progress>
           <button id="saveOffline" class="outlined" hidden>{{icon("download")}}Save offline</button>
+          <button id="cancelOffline" class="outlined" hidden>{{icon("x")}}Cancel save</button>
         </div>
         <div class="workspace">
           <section class="panel preview">
@@ -205,7 +207,7 @@
         <li>Enter your OpenSubtitles API key, choose a language and search. Only the movie hash or a title derived from the filename is shared for matching.</li>
         <li>Choose a result to preview it. Each new preview uses a download from your quota. Save the SRT with the download button, or adjust timing for playback.</li>
       </ol>
-      {% if hosted %}<p>Use Load subtitle for an SRT, WebVTT, ASS or SSA file. Return to Home to resume a saved movie in the same browser. Playback depends on the codecs your browser supports.</p>{% else %}<p>To resume offline, choose a thumbnail on Home. Pasted files must stay in place. Browsed files use browser storage. For streams, select Save offline and wait until the copy is ready.</p>
+      {% if hosted %}<p>Use Load subtitle for an SRT, WebVTT, ASS or SSA file. Choose Save offline to keep a video in this browser and reopen it from Home. Playback depends on the codecs your browser supports.</p>{% else %}<p>To resume offline, choose a thumbnail on Home. Pasted files must stay in place. Select Save offline to make a copy of a browsed video or a Stremio stream.</p>
       <p>Use Load subtitle to try your own subtitle file. For missing audio or unsupported video, open the playback menu above the movie and try compatibility mode.</p>{% endif %}
     </dialog>
     <dialog id="playback" aria-labelledby="modeTitle">

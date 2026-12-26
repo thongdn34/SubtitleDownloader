@@ -51,3 +51,27 @@ def test_built_pages_api_uses_separate_rate_limits(hosted):
     assert limited.headers["retry-after"] == "60"
     assert api.post("/api/search", data={}).status == 401
     assert api.post("/api/download", data={}).status == 401
+
+
+def test_sample_video_is_cached_on_play_and_reopens_offline(hosted):
+    origin, playwright = hosted
+    with playwright.chromium.launch(channel="chrome") as browser:
+        context = browser.new_context()
+        page = context.new_page()
+        videos = []
+        page.on("request", lambda request: videos.append(request.url) if request.url.endswith(".mp4") else None)
+        page.goto(origin + "/home")
+        page.wait_for_function("() => navigator.serviceWorker.controller !== null")
+        assert not videos
+        assert page.evaluate("""async () => {
+          const cache = await caches.open((await caches.keys()).find(name => name.startsWith('subframe-shell-')));
+          return (await cache.keys()).every(request => !request.url.endsWith('.mp4'));
+        }""")
+        page.get_by_role("link", name="Beneath the Stars").click()
+        expect(page.locator("#movieTitle")).to_have_text("Beneath the Stars")
+        assert len(videos) == 1
+        context.set_offline(True)
+        page.reload()
+        expect(page.locator("#offlineStatus")).to_contain_text("Available offline")
+        page.click("#bigplay")
+        page.wait_for_function("() => document.querySelector('video').currentTime > 0")
