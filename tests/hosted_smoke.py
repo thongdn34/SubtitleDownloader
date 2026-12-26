@@ -1,6 +1,7 @@
 """Test a local build served by Wrangler at SUBFRAME_HOSTED_TEST_URL."""
 
 import os
+from pathlib import Path
 
 import pytest
 from playwright.sync_api import expect, sync_playwright
@@ -75,3 +76,31 @@ def test_sample_video_is_cached_on_play_and_reopens_offline(hosted):
         expect(page.locator("#offlineStatus")).to_contain_text("Available offline")
         page.click("#bigplay")
         page.wait_for_function("() => document.querySelector('video').currentTime > 0")
+
+
+def test_hosted_preferences_and_adjusted_webvtt_export(hosted):
+    origin, playwright = hosted
+    movie = Path(__file__).resolve().parents[1] / "static" / "samples" / "1851190.mp4"
+    with playwright.chromium.launch(channel="chrome") as browser:
+        page = browser.new_page(viewport={"width": 320, "height": 850})
+        page.goto(origin + "/player")
+        page.set_input_files("#movies", movie)
+        expect(page.locator("#availability")).to_be_visible()
+        page.get_by_text("Search options", exact=True).click()
+        page.select_option("#language", "en")
+        page.select_option("#addLanguage", "fr")
+        page.select_option("#hearingImpaired", "exclude")
+        assert page.evaluate("document.body.scrollWidth <= innerWidth")
+        page.set_input_files("#subtitle", {
+            "name": "captions.vtt", "mimeType": "text/vtt",
+            "buffer": b"WEBVTT\n\n00:01.250 --> 00:02.350\nA hosted caption\n",
+        })
+        page.click("#later")
+        with page.expect_download() as download:
+            page.get_by_role("button", name="Export adjusted SRT").click()
+        assert download.value.suggested_filename == "captions.adjusted.srt"
+        assert "00:00:01,350 --> 00:00:02,450" in download.value.path().read_text(encoding="utf-8")
+        page.reload()
+        page.get_by_text("Search options", exact=True).click()
+        expect(page.locator("#hearingImpaired")).to_have_value("exclude")
+        expect(page.get_by_role("button", name="Remove French from additional languages")).to_be_visible()

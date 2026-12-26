@@ -225,9 +225,9 @@ function writeMovie(entry, patch, file) {
       if (patch) next = { ...(existing || snapshot), ...patch };
       else {
         next = snapshot;
-        // Playback checkpoints from another tab must preserve changes to copies.
+        // Playback checkpoints from another tab must preserve explicit settings and copy changes.
         if (existing) {
-          for (const key of ["cached", "copyBytes", "key", "job"]) next[key] = existing[key];
+          for (const key of ["cached", "copyBytes", "key", "job", "subtitleMatch"]) next[key] = existing[key];
         }
       }
       movies.put(indexed(next), entry.id);
@@ -247,6 +247,11 @@ export async function updateOffline(entry, patch, file) {
     Object.assign(current, patch);
     availability(current);
   }
+}
+
+export async function saveMatch(entry, match) {
+  entry.subtitleMatch = match;
+  if (db) await writeMovie(entry, { subtitleMatch: match });
 }
 
 export async function saveBrowserCopy(entry, file) {

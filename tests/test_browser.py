@@ -288,6 +288,75 @@ def test_legacy_watch_history_is_paged_and_saved_files_still_open(page):
     playwright.expect(page.locator("#offlineStatus")).to_contain_text("Browser storage")
 
 
+def test_subtitle_matching_preferences_and_overrides_survive_reload(page):
+    sent = []
+
+    def search_result(route):
+        sent.append(route.request.post_data_json)
+        page_number = sent[-1]["page"]
+        route.fulfill(json={"files": [{"id": page_number, "name": f"Episode {page_number}", "hi": True}],
+                            "method": "title", "more": page_number == 1})
+
+    page.route("**/api/search", search_result)
+    page.set_input_files("#movies", SAMPLE)
+    page.click("#saveOffline")
+    playwright.expect(page.locator("#offlineStatus")).to_contain_text("Browser storage")
+    page.get_by_text("Search options", exact=True).click()
+    page.select_option("#language", "en")
+    page.select_option("#addLanguage", "fr")
+    page.select_option("#hearingImpaired", "only")
+    page.fill("#matchTitle", "Archive: The Series")
+    page.fill("#matchSeason", "0")
+    page.click("#search")
+    playwright.expect(page.locator("#error")).to_contain_text("Enter a season from 0 to 99 and an episode from 1 to 999")
+    assert not sent
+    page.fill("#matchEpisode", "4")
+    page.click("#search")
+    page.fill("#secret", "test-key")
+    page.click("#apply")
+    playwright.expect(page.locator(".result")).to_have_count(1)
+    assert sent[0]["languages"] == ["en", "fr"]
+    assert sent[0]["hearingImpaired"] == "only"
+    assert sent[0]["match"] == {"title": "Archive: The Series", "season": 0, "episode": 4}
+    assert sent[0]["hash"] == ""
+    page.click("#more")
+    playwright.expect(page.locator(".result")).to_have_count(2)
+    assert sent[1]["page"] == 2 and sent[1]["match"] == sent[0]["match"]
+
+    page.reload()
+    page.get_by_text("Search options", exact=True).click()
+    playwright.expect(page.locator("#matchTitle")).to_have_value("Archive: The Series")
+    playwright.expect(page.locator("#matchSeason")).to_have_value("0")
+    playwright.expect(page.locator("#matchEpisode")).to_have_value("4")
+    playwright.expect(page.locator("#language")).to_have_value("en")
+    playwright.expect(page.locator("#hearingImpaired")).to_have_value("only")
+    page.get_by_role("button", name="Remove French from additional languages").click()
+    page.click("#resetMatch")
+    page.click("#search")
+    page.fill("#secret", "test-key")
+    page.click("#apply")
+    playwright.expect(page.locator(".result")).to_have_count(1)
+    assert sent[2]["language"] == "en" and "languages" not in sent[2]
+    assert "match" not in sent[2] and len(sent[2]["hash"]) == 16
+
+
+def test_export_adjusted_srt_from_a_local_caption(page):
+    page.set_input_files("#movies", SAMPLE)
+    playwright.expect(page.locator("#offlineStatus")).to_contain_text("Save a browser copy")
+    page.set_input_files("#subtitle", {
+        "name": "captions.srt",
+        "mimeType": "text/plain",
+        "buffer": (b"1\n00:00:00,025 --> 00:00:00,075\nToo early\n\n"
+                   b"2\n00:00:00,050 --> 00:00:02,350\nKept\n"),
+    })
+    page.click("#earlier")
+    with page.expect_download() as download:
+        page.get_by_role("button", name="Export adjusted SRT").click()
+    assert download.value.suggested_filename == "captions.adjusted.srt"
+    assert download.value.path().read_text(encoding="utf-8") == "1\n00:00:00,000 --> 00:00:02,250\nKept\n"
+    playwright.expect(page.locator("#delay")).to_have_text("-0.1s")
+
+
 def test_subtitle_source_and_result_icons(page):
     name = "Identical.release.name." + "long." * 20 + "srt"
     files = [

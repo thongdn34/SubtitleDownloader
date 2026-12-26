@@ -88,14 +88,35 @@ async function api(endpoint, auth, signal, { params, payload } = {}) {
 }
 
 function titleParams(filename) {
-  const stem = filename.replace(/\.[^.]+$/, "").replace(/[._]/g, " ");
-  const episode = /\bS(\d{1,2})E(\d{1,3})\b/i.exec(stem);
+  const stem = filename.replace(/\.[^.]+$/, "").replace(/[._]/g, " ").trim();
+  const episode = /\bS(\d{1,2})\s*E(\d{1,3})\b/i.exec(stem);
   const year = /\b(?:19|20)\d{2}\b/.exec(stem.slice(1));
   let title = episode ? stem.slice(0, episode.index) : year ? stem.slice(0, year.index + 1) : stem;
-  title = title.replace(/\b(?:2160p|1080p|720p|480p|4k|web[- ]?(?:dl|rip)|blu[- ]?ray|brrip|hdrip|hdtv|dvdrip|remux|hevc|[xh]26[45]|aac|ddp[\d.]*|dts)\b/gi, " ")
-    .replace(/[ (.[-]+$/, "").replace(/\s+/g, " ").trim();
-  const params = { query: (title || stem).toLowerCase() };
+  title = title.replace(/\b(?:(?:2160|1080|720|480)p?|4k|web[- ]?(?:dl|rip)|blu[- ]?ray|brrip|hdrip|hdtv|dvdrip|remux|hevc|[xh]26[45]|aac|ddp[\d.]*|dts)\b/gi, " ")
+    .replace(/\s+/g, " ").trim().replace(/^[ ([.\-]+|[ ([.\-]+$/g, "");
+  const params = { query: title || stem };
   if (episode) Object.assign(params, { season_number: Number(episode[1]), episode_number: Number(episode[2]) });
+  return params;
+}
+
+function matchParams(match) {
+  if (!match || typeof match !== "object" || Array.isArray(match) ||
+      Object.keys(match).some(key => !["title", "season", "episode"].includes(key)))
+    throw new Problem("Invalid subtitle search override.");
+  const params = {};
+  if (Object.hasOwn(match, "title")) {
+    const title = typeof match.title === "string" ? match.title.trim() : "";
+    if (!title || [...title].length > 250 || title.includes("://") || /[\x00-\x1f\x7f]/.test(title))
+      throw new Problem("Enter a valid title for subtitle search.");
+    params.query = title;
+  }
+  if (Object.hasOwn(match, "season") || Object.hasOwn(match, "episode")) {
+    const { season, episode } = match;
+    if (!Number.isInteger(season) || season < 0 || season > 99 ||
+        !Number.isInteger(episode) || episode < 1 || episode > 999)
+      throw new Problem("Enter a season from 0 to 99 and an episode from 1 to 999.");
+    Object.assign(params, { season_number: season, episode_number: episode });
+  }
   return params;
 }
 
@@ -118,20 +139,28 @@ function ranked(result) {
 }
 
 async function search(data, signal) {
-  const { name, hash, language, page = 1 } = data;
+  const { name, hash, languages: selected = [data.language], hearingImpaired = "include", match = {}, page = 1 } = data;
   if (typeof name !== "string" || !name.trim() || name.length > 512 ||
       (hash && (typeof hash !== "string" || !/^[a-f\d]{16}$/.test(hash))))
     throw new Problem("Choose a movie first.");
-  if (typeof language !== "string" || !Object.hasOwn(languages, language)) throw new Problem("Select a subtitle language.");
   if (!Number.isInteger(page) || page < 1 || page > 10000) throw new Problem("Invalid page.");
-  const params = { languages: language };
+  if (!Array.isArray(selected) || selected.length < 1 || selected.length > 5 ||
+      selected.some(code => typeof code !== "string" || !Object.hasOwn(languages, code)))
+    throw new Problem("Select one to five subtitle languages.");
+  if (!["include", "only", "exclude"].includes(hearingImpaired))
+    throw new Problem("Invalid hearing-impaired preference.");
+  const override = matchParams(match);
+  const params = { languages: [...new Set(selected)].sort().join(",") };
+  if (hearingImpaired !== "include") params.hearing_impaired = hearingImpaired;
   if (page > 1) params.page = page;
-  if (hash && data.method !== "title") {
+  if (hash && !Object.keys(override).length && data.method !== "title") {
     const result = await api("subtitles", data, signal, { params: { ...params, moviehash: hash } });
     const files = ranked(result);
     if (files.length || page > 1) return { files, method: "hash", more: page < result.total_pages };
   }
-  const result = await api("subtitles", data, signal, { params: { ...params, ...titleParams(name) } });
+  const title = { ...titleParams(name), ...override };
+  title.query = title.query.toLowerCase();
+  const result = await api("subtitles", data, signal, { params: { ...params, ...title } });
   return { files: ranked(result), method: "title", more: page < result.total_pages };
 }
 

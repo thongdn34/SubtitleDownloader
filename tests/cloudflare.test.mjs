@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import worker from "../cloudflare/worker.mjs";
 import limiter from "../cloudflare/rate-limiter.mjs";
-import { parseSubtitle } from "../static/subtitles.js";
+import { parseSubtitle, toSrt } from "../static/subtitles.js";
+import searchCases from "./fixtures/subtitle-search.json" with { type: "json" };
 
 const origin = "https://subframe.example";
 const allowAll = { SUBTITLE_LIMITER: { fetch: async () => new Response(null, { status: 204 }) } };
@@ -28,6 +29,23 @@ test("browser captions retain timing, line breaks, and commas", () => {
   }
   assert.throws(() => parseSubtitle(encode("no cues")), /No timed captions/);
 });
+
+test("adjusted SRT clips crossing cues and drops cues before the start", () => {
+  const captions = [[0.02, 0.1, "Drop"], [0.125, 0.54, "Keep\nthe second line"], [1.25, 2, "Keep too"]];
+  assert.match(toSrt(captions, 300), /00:00:00,320 --> 00:00:00,400/);
+  assert.equal(toSrt(captions, -200), "1\n00:00:00,000 --> 00:00:00,340\nKeep\nthe second line\n\n2\n00:00:01,050 --> 00:00:01,800\nKeep too\n");
+  assert.equal(toSrt(captions, -3000), "");
+});
+
+for (const example of searchCases) {
+  test(example.case, async (t) => {
+    const upstream = t.mock.method(globalThis, "fetch", async () => Response.json({ data: [], total_pages: 3 }));
+    const result = await post("search", example.input);
+    assert.equal(result.status, example.status ?? 200);
+    assert.deepEqual(upstream.mock.calls.map(({ arguments: [url] }) => Object.fromEntries(url.searchParams)),
+      example.requests.map(params => Object.fromEntries(new URLSearchParams(params))));
+  });
+}
 
 test("hash search falls back to episode title, ranks and deduplicates", async (t) => {
   const calls = [];

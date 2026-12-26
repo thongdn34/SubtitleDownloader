@@ -1,5 +1,7 @@
 """Local integration checks. All OpenSubtitles calls use fixtures."""
 
+import json
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
@@ -12,6 +14,7 @@ from subtitle_downloader import calculate_hash
 
 HEADERS = {"Origin": "http://localhost", "X-Subframe": "1"}
 SRT = "1\n00:00:01,250 --> 00:00:04,500\nXin chào!\n".encode()
+SEARCH_CASES = json.loads(Path(__file__).with_name("fixtures").joinpath("subtitle-search.json").read_text(encoding="utf-8"))
 
 
 @pytest.fixture()
@@ -38,6 +41,15 @@ def post(client, endpoint, **kwargs):
 
 def response(body, status=200):
     return MagicMock(status_code=status, json=lambda: body)
+
+
+@pytest.mark.parametrize("example", SEARCH_CASES, ids=lambda example: example["case"])
+def test_shared_subtitle_search(client, monkeypatch, example):
+    upstream = MagicMock(return_value=response({"data": [], "total_pages": 3}))
+    monkeypatch.setattr(requests, "request", upstream)
+    result = post(client, "search", key="test-key", **example["input"])
+    assert result.status_code == example.get("status", 200)
+    assert [call.kwargs["params"] for call in upstream.call_args_list] == example["requests"]
 
 
 def test_landing_and_library_routes(client):

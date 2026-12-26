@@ -67,9 +67,11 @@ The theme menu remembers Dark, Light or System. The help bubble answers common q
 
 1. Click **API key** and enter your [OpenSubtitles consumer key](https://www.opensubtitles.com/en/consumers). You can also sign in with an OpenSubtitles account for its download allowance.
 2. In Windows Explorer, right-click a movie, choose **Copy as path** and paste it into Subframe. Quoted paths work. You can also browse for a file or drop one onto the page.
-3. Choose the subtitle language and press **Search subtitles**. The app searches by movie hash first, then by title if there are no usable hash results. Episode names like S02E03 are recognized. The initial language comes from the language setting in the original configuration, with Vietnamese as the fallback.
+3. Choose the subtitle language and press **Search subtitles**. The app searches by movie hash first, then by title if there are no usable hash results. Episode names like S02E03 are recognized. In **Search options**, set a title or season and episode for the selected video to search directly by those details. Overrides are saved with the movie in watch history.
 4. Click a subtitle to play it with the movie. Each uncached selection requests a download from OpenSubtitles and can consume quota. The tab caches the last 20 downloaded tracks. Use the sort menu to reorder loaded results or **Load more** for additional pages.
-5. Toggle captions with **CC**. The timing controls move captions 0.1 seconds per click. Positive delay shows captions later. Use the download icon next to the selected name to save the SRT through the browser, with its original timing. Previewing does not write to the movie folder.
+5. Toggle captions with **CC**. The timing controls move captions 0.1 seconds per click. Positive delay shows captions later. Choose **Export SRT** in the timing bar to save the adjusted captions from a local file or an OpenSubtitles download. The download icon next to a provider track still saves its original timing.
+
+**Search options** also let you search up to five languages together and include, exclude, or require hearing-impaired subtitles. Subframe remembers these preferences in the current browser profile. The first visit uses your local configuration language when available, with Vietnamese as the fallback.
 
 Use **Load subtitle** to open an existing SRT, WebVTT, ASS or SSA file up to 4 MiB. Local preview works offline once dependencies are installed. Preview uses timed text and does not reproduce advanced ASS styling.
 

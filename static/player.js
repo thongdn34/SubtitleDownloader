@@ -1,3 +1,5 @@
+import { toSrt } from "./subtitles.js";
+
 export const hosted = document.documentElement.hasAttribute("data-hosted");
 export const $ = (id) => document.getElementById(id);
 
@@ -72,6 +74,7 @@ function rebuild() {
   }
   showCaptions(visible);
   $("delay").value = (delay / 10).toFixed(1) + "s";
+  $("exportStatus").hidden = true;
 }
 
 const trackSource = document.createElement("span");
@@ -342,4 +345,24 @@ $("later").onclick = () => {
 $("reset").onclick = () => {
   delay = 0;
   rebuild();
+};
+$("exportSrt").onclick = () => {
+  if (!caption) return;
+  const srt = toSrt(caption.data.cues, delay * 100);
+  if (!srt) {
+    $("exportStatus").textContent = "The current delay places every subtitle before the start of the video.";
+    $("exportStatus").hidden = false;
+    return;
+  }
+  const name = (caption.filename || caption.name || "subtitles")
+    .replace(/\.(srt|vtt|ass|ssa)$/i, "").replace(/[<>:"/\\|?*\x00-\x1f]/g, "_")
+    .slice(0, 180).replace(/[. ]+$/, "");
+  const link = document.createElement("a");
+  link.download = (name || "subtitles") + ".adjusted.srt";
+  const url = URL.createObjectURL(new Blob([srt], { type: "application/x-subrip;charset=utf-8" }));
+  link.href = url;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 };

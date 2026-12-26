@@ -1,5 +1,6 @@
 import { $, hosted, playbackInfo, setIcon, setMovie, setSubtitle } from "./player.js";
 import { toggleMenu } from "./landing.js";
+import { languageLabel, putMatch, readMatch, searchOptions } from "./search-options.js";
 import "./discovery.js";
 import {
   availability,
@@ -14,6 +15,7 @@ import {
   renderLibrary,
   restore,
   saveBrowserCopy,
+  saveMatch,
   stopWatching,
   updateOffline,
   watch,
@@ -201,6 +203,7 @@ function clearMovie() {
   stopWatching();
   generation++;
   pendingOpen = movie = null;
+  putMatch(null);
   connecting(false);
   clearTrack();
   setMovie(null);
@@ -227,6 +230,7 @@ function selectMovie(data, entry) {
   showPage(true);
   movie = data;
   movie.entry = entry;
+  putMatch(entry);
   $("movieTitle").textContent = entry.title;
   loadAtPosition(data, entry);
   if (entry.caption) {
@@ -256,6 +260,7 @@ function sourceMode(stream) {
   $("streamTitle").value = "";
   $("pathField").hidden = stream;
   $("streamForm").hidden = $("titleField").hidden = !stream;
+  $("matchTitleField").hidden = stream;
   $("fileMode").setAttribute("aria-pressed", String(!stream));
   $("streamMode").setAttribute("aria-pressed", String(stream));
   clearMovie();
@@ -401,10 +406,17 @@ $("movies").onchange = (e) => {
   browse(e.target.files[0]);
   e.target.value = "";
 };
-$("language").onchange = () => {
+$("searchOptions").addEventListener("settingschange", ({ detail }) => {
+  if (detail === "match" && movie) {
+    try {
+      saveMatch(movie.entry, readMatch()).catch(() => message("Could not save this movie’s search overrides."));
+    } catch {
+      // Keep partial episode input in the form until both numbers are valid.
+    }
+  }
   message();
   resetResults();
-};
+});
 $("sort").onchange = render;
 
 function render() {
@@ -443,6 +455,7 @@ function render() {
       .append(
         [
           Number(file.downloads).toLocaleString(),
+          languageLabel(file.language),
           file.match && "Hash match",
           file.trusted && "Trusted",
           file.hi && "HI",
@@ -479,6 +492,14 @@ async function search(more = false) {
     $("streamTitle").focus();
     return;
   }
+  let options;
+  try {
+    options = searchOptions();
+  } catch (error) {
+    $("searchOptions").open = true;
+    message(error.message);
+    return;
+  }
   if (!auth.key) return keyDialog(() => search(more));
   message();
   if (!more) {
@@ -490,14 +511,14 @@ async function search(more = false) {
   try {
     const source = movie.movie
       ? { movie: movie.movie }
-      : { name: movie.name, hash: await hashFile(movie.file) };
+      : { name: movie.name, hash: options.match || query?.method === "title" ? "" : await hashFile(movie.file) };
     if (streaming) source.title = title;
     if (id !== requestId) return;
     const page = more ? query.page + 1 : 1;
     const data = await post("search", {
       ...auth,
       ...source,
-      language: $("language").value,
+      ...options,
       page,
       method: query?.method,
     });
@@ -508,9 +529,7 @@ async function search(more = false) {
     if (!results.length)
       empty(
         "No matches found",
-        streaming
-          ? "Try changing the movie title or language."
-          : "Try another language or a more descriptive movie filename.",
+        "Try another language or edit the title in Search options.",
       );
     else render();
   } catch (error) {

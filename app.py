@@ -40,9 +40,7 @@ app.config["OFFLINE_DIR"] = (
     / "Subframe"
     / "Offline"
 )
-languages = json.loads(
-    Path(__file__).with_name("languages.json").read_text(encoding="utf8")
-)
+languages = provider.LANGUAGES
 movies = OrderedDict()
 lock = Lock()
 offline_saves = OfflineSaves()
@@ -431,19 +429,20 @@ def sign_in():
 @app.post("/api/search")
 def find_subtitles():
     data = body()
-    if data.get("language") not in languages:
-        raise Problem("Select a subtitle language.")
     if data.get("movie"):
         path, movie_hash = movie(data["movie"])
         name = path.name
         if isinstance(path, Stream) or path.parent == app.config["OFFLINE_DIR"]:
             title = data.get("title", "").strip() or getattr(path, "title", "")
-            if not title or len(title) > 250 or "://" in title:
+            match = data.get("match")
+            custom_title = isinstance(match, dict) and "title" in match
+            if not custom_title and (not title or len(title) > 250 or "://" in title):
                 raise Problem("Enter a movie title to search for stream subtitles.")
             # A manually corrected title takes priority over the detected movie.
             if (
                 isinstance(path, Stream)
                 and title == path.title
+                and not match
                 and data.get("method") != "title"
             ):
                 movie_hash = path.movie_hash

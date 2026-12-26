@@ -72,6 +72,44 @@
             {{icon("chevron-down")}}
           </label>
           <button class="primary" id="search">{{icon("search")}}<span>Search subtitles</span></button>
+          <details id="searchOptions">
+            <summary>Search options</summary>
+            <div class="search-options-grid">
+              <fieldset id="matchFields" disabled>
+                <legend>Match this video</legend>
+                <label id="matchTitleField" class="option-title">Title override
+                  <span class="field"><input id="matchTitle" placeholder="Use the detected title" maxlength="250" autocomplete="off"></span>
+                </label>
+                <label>Season
+                  <span class="field"><input id="matchSeason" inputmode="numeric" maxlength="2" placeholder="Auto" autocomplete="off"></span>
+                </label>
+                <label>Episode
+                  <span class="field"><input id="matchEpisode" inputmode="numeric" maxlength="3" placeholder="Auto" autocomplete="off"></span>
+                </label>
+                <button type="button" id="resetMatch" class="outlined" hidden>Clear overrides</button>
+              </fieldset>
+              <fieldset>
+                <legend>Subtitle preferences</legend>
+                <label>Hearing-impaired
+                  <span class="field option-select">
+                    <select id="hearingImpaired">
+                      <option value="include">Include all subtitles</option>
+                      <option value="only">Hearing-impaired only</option>
+                      <option value="exclude">Exclude hearing-impaired</option>
+                    </select>
+                    {{icon("chevron-down")}}
+                  </span>
+                </label>
+                <label>Additional languages
+                  <span class="field option-select">
+                    <select id="addLanguage"><option value="">Add a language</option></select>
+                    {{icon("chevron-down")}}
+                  </span>
+                </label>
+                <div id="extraLanguages" aria-label="Additional languages"></div>
+              </fieldset>
+            </div>
+          </details>
         </form>
         <input type="file" id="movies" accept=".mkv,.mp4,.avi,.mov,.wmv,.webm,.m4v" hidden>
         <div id="availability" hidden>
@@ -105,7 +143,7 @@
             </div>
             <div class="track bar">
               {{icon("captions")}}<span id="trackName">No subtitle selected</span>
-              <a id="save" hidden download aria-label="Download subtitle" title="Download SRT">{{icon("download")}}</a>
+              <a id="save" hidden download aria-label="Download SRT with original timing" title="Download SRT with original timing">{{icon("download")}}</a>
               <button id="load">{{icon("upload")}}Load subtitle</button>
               <input type="file" id="subtitle" accept=".srt,.vtt,.ass,.ssa" hidden>
             </div>
@@ -114,8 +152,10 @@
               <button id="earlier" aria-label="Show earlier">{{icon("minus")}}</button><output id="delay">0.0s</output>
               <button id="later" aria-label="Show later">{{icon("plus")}}</button>
               <button id="reset" aria-label="Reset delay">{{icon("rotate-ccw")}}</button>
+              <button id="exportSrt" type="button" aria-label="Export adjusted SRT" title="Export adjusted SRT">{{icon("download")}}Export SRT</button>
               <button id="remove">Remove</button>
             </div>
+            <p id="exportStatus" role="status" hidden></p>
           </section>
           <section class="panel results">
             <div class="bar">

@@ -1,0 +1,49 @@
+[
+  {
+    "case": "hash miss falls back to a year-qualified movie title",
+    "input": {"name": "Amélie_(2001)_1080p.mkv", "hash": "1234567890abcdef", "language": "fr"},
+    "requests": [{"languages": "fr", "moviehash": "1234567890abcdef"}, {"languages": "fr", "query": "amélie"}]
+  },
+  {
+    "case": "automatic episode matching accepts dotted season and episode separators",
+    "input": {"name": "Night_Sky.S02.E003.1080p.mkv", "language": "vi"},
+    "requests": [{"languages": "vi", "query": "night sky", "season_number": 2, "episode_number": 3}]
+  },
+  {
+    "case": "automatic matching removes release tags and a bare resolution",
+    "input": {"name": "A.Movie.BRRip.1080.mkv", "language": "en"},
+    "requests": [{"languages": "en", "query": "a movie"}]
+  },
+  {
+    "case": "literal title skips hash matching and keeps title punctuation and numbers",
+    "input": {"name": "Unknown.mp4", "hash": "1234567890abcdef", "languages": ["fr", "en", "fr"], "hearingImpaired": "only", "match": {"title": " Blade Runner: 2049 "}},
+    "requests": [{"languages": "en,fr", "query": "blade runner: 2049", "hearing_impaired": "only"}]
+  },
+  {
+    "case": "a title override keeps the filename episode when no episode is given",
+    "input": {"name": "Wrong.Series.S03E12.mkv", "hash": "1234567890abcdef", "language": "en", "match": {"title": "Right Series"}},
+    "requests": [{"languages": "en", "query": "right series", "season_number": 3, "episode_number": 12}]
+  },
+  {
+    "case": "an episode override uses the detected title and applies filters to later pages",
+    "input": {"name": "Night.Sky.S01E12.mkv", "hash": "1234567890abcdef", "language": "en", "hearingImpaired": "exclude", "match": {"season": 0, "episode": 2}, "page": 2, "method": "title"},
+    "requests": [{"languages": "en", "query": "night sky", "season_number": 0, "episode_number": 2, "hearing_impaired": "exclude", "page": 2}]
+  },
+  {
+    "case": "a literal title and episode can replace arbitrary filename metadata",
+    "input": {"name": "video_001.mp4", "hash": "1234567890abcdef", "language": "en", "match": {"title": "New Series", "season": 2, "episode": 5}},
+    "requests": [{"languages": "en", "query": "new series", "season_number": 2, "episode_number": 5}]
+  },
+  {
+    "case": "a partial episode override is rejected without searching",
+    "input": {"name": "Night.Sky.mkv", "language": "en", "match": {"season": 1}},
+    "status": 400,
+    "requests": []
+  },
+  {
+    "case": "an unsupported subtitle language is rejected without searching",
+    "input": {"name": "Night.Sky.mkv", "languages": ["en", "invalid"]},
+    "status": 400,
+    "requests": []
+  }
+]

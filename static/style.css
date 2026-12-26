@@ -212,6 +212,90 @@ h1 {
   grid-template-columns: minmax(0, 1fr) 21% 206px;
   gap: 14px;
 }
+#searchOptions {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+#searchOptions summary {
+  width: fit-content;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 14px;
+}
+#searchOptions summary:hover {
+  color: var(--text);
+}
+.search-options-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 12px;
+}
+.search-options-grid fieldset {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: start;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 10px;
+  border: 1px solid var(--edge);
+  border-radius: 11px;
+}
+.search-options-grid legend {
+  padding: 0 5px;
+  color: var(--text);
+  font-size: 14px;
+}
+.search-options-grid label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.search-options-grid .field {
+  height: 40px;
+}
+.search-options-grid select {
+  padding-left: 11px;
+}
+.option-select .icon {
+  margin-left: auto;
+  width: 16px;
+  pointer-events: none;
+}
+.option-title, #extraLanguages {
+  grid-column: 1 / -1;
+}
+#resetMatch {
+  justify-self: start;
+}
+#extraLanguages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+#extraLanguages:empty {
+  display: none;
+}
+#extraLanguages button {
+  padding: 4px 9px;
+  background: var(--hover);
+  border: 1px solid var(--edge);
+  color: var(--text);
+  font-size: 13px;
+}
+@media (max-width: 640px) {
+  .search-options-grid {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 420px) {
+  #matchFields + fieldset {
+    grid-template-columns: 1fr;
+  }
+}
 .field {
   position: relative;
   background: var(--panel);
@@ -524,7 +608,9 @@ video::cue {
 }
 #sync {
   justify-content: flex-start;
-  height: 50px;
+  flex-wrap: wrap;
+  min-height: 50px;
+  height: auto;
   border-top: 1px solid var(--line);
 }
 #sync button:not(#remove) {
@@ -540,6 +626,19 @@ video::cue {
 }
 #remove {
   margin-left: auto;
+}
+#exportSrt {
+  color: var(--accent);
+  font-size: 13px;
+}
+#exportSrt:hover {
+  color: var(--text);
+}
+#exportStatus {
+  padding: 0 16px 12px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
 }
 .results {
   display: flex;

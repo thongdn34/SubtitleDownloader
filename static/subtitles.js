@@ -18,11 +18,22 @@ function seconds(value) {
   return value.replace(",", ".").split(":").reduce((sum, part) => sum * 60 + Number(part), 0);
 }
 
-function stamp(value) {
-  const ms = Math.round(value * 1000);
+function stamp(ms) {
   const pair = (n) => String(n).padStart(2, "0");
   return pair(Math.floor(ms / 3600000)) + ":" + pair(Math.floor(ms / 60000) % 60) +
     ":" + pair(Math.floor(ms / 1000) % 60) + "," + String(ms % 1000).padStart(3, "0");
+}
+
+export function toSrt(cues, delayMs = 0) {
+  const blocks = [];
+  for (const [start, end, words] of cues) {
+    if (!Number.isFinite(start) || !Number.isFinite(end)) continue;
+    const inTime = Math.max(0, Math.round(start * 1000) + delayMs);
+    const outTime = Math.round(end * 1000) + delayMs;
+    if (outTime <= inTime) continue;
+    blocks.push([blocks.length + 1, stamp(inTime) + " --> " + stamp(outTime), words, ""].join("\n"));
+  }
+  return blocks.join("\n");
 }
 
 function timedBlocks(text) {
@@ -66,7 +77,5 @@ export function parseSubtitle(buffer) {
   const cues = parsed.filter(([start, end, words]) => Number.isFinite(start) && end > start && words);
   if (!cues.length) throw Error("No timed captions found. Choose an SRT, WebVTT, ASS or SSA file.");
   cues.sort((a, b) => a[0] - b[0]);
-  const srt = cues.map(([start, end, words], i) =>
-    [i + 1, stamp(start) + " --> " + stamp(end), words, ""].join("\n")).join("\n");
-  return { cues, srt };
+  return { cues, srt: toSrt(cues) };
 }
