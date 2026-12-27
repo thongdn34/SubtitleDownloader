@@ -26,12 +26,12 @@ HEADERS = {"Origin": ORIGIN, "X-Subframe": "1"}
 CAPTION = b"1\n00:00:00,100 --> 00:00:12,000\nSaved across the upgrade\n"
 
 
-@pytest.fixture(scope="module")
-def package(tmp_path_factory):
+@pytest.fixture
+def package(tmp_path):
     archive = Path(os.environ["SUBFRAME_PORTABLE_ZIP"]).resolve()
     digest = archive.with_suffix(".zip.sha256").read_text(encoding="ascii").split()[0]
     assert hashlib.sha256(archive.read_bytes()).hexdigest() == digest
-    directory = tmp_path_factory.mktemp("Portable upgrade") / "Extracted Subframe"
+    directory = tmp_path / "Extracted Subframe"
     with ZipFile(archive) as bundle:
         bundle.extractall(directory)
     product, = directory.iterdir()
@@ -46,7 +46,8 @@ def player(command, directory, home, log_path, *, portable=False):
     env = {**os.environ, "LOCALAPPDATA": str(home)}
     env.pop("IMAGEIO_FFMPEG_EXE", None)
     if portable:
-        env["PATH"] = str(Path(env["SystemRoot"]) / "System32")
+        # os.environ handles Windows' case-insensitive keys. Its dict copy does not.
+        env["PATH"] = str(Path(os.environ["SystemRoot"]) / "System32")
     with log_path.open("wb") as log:
         process = subprocess.Popen(command, cwd=directory, env=env, stdout=log, stderr=log)
         try:
@@ -157,19 +158,15 @@ def test_fresh_portable_launch(package, tmp_path):
         missing = requests.get(duration_url, timeout=5)
         assert missing.status_code == 503
         assert "ffmpeg.exe" in missing.json()["error"]
-        ffmpeg = package / "ffmpeg.exe"
-        shutil.copy2(get_ffmpeg_exe(), ffmpeg)
-        try:
-            duration = requests.get(duration_url, timeout=10)
-            duration.raise_for_status()
-            assert duration.json()["duration"] == pytest.approx(16, abs=0.1)
-            video = requests.get(
-                ORIGIN + "/compatible/" + movie.json()["id"], params={"start": 10}, timeout=20,
-            )
-            video.raise_for_status()
-            assert video.content[4:8] == b"ftyp"
-        finally:
-            ffmpeg.unlink()
+        shutil.copy2(get_ffmpeg_exe(), package / "ffmpeg.exe")
+        duration = requests.get(duration_url, timeout=10)
+        duration.raise_for_status()
+        assert duration.json()["duration"] == pytest.approx(16, abs=0.1)
+        video = requests.get(
+            ORIGIN + "/compatible/" + movie.json()["id"], params={"start": 10}, timeout=20,
+        )
+        video.raise_for_status()
+        assert video.content[4:8] == b"ftyp"
 
 
 def test_upgrade_preserves_history_captions_and_offline_copies(package, tmp_path):
