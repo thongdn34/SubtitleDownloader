@@ -46,6 +46,27 @@
       <span id="pagePosition" role="status" hidden></span>
       <button id="expandHistory" class="outlined" hidden>Next</button>
     </div>
+    <button type="button" class="outlined" id="openBackup">Backup and restore</button>
+    <dialog id="libraryBackup" aria-labelledby="backupTitle">
+      <div class="bar">
+        <h2 id="backupTitle">Profile backup</h2>
+        <button type="button" class="close" aria-label="Close">{{icon("x")}}</button>
+      </div>
+      <p>Review your theme, subtitle preferences, movie titles, watch progress and track settings before downloading or restoring.</p>
+      <p>Backups exclude credentials, paths, stream links, caption text, thumbnails, videos and offline copies. Keep your original media and subtitle files to reconnect them.</p>
+      <div class="actions backup-actions">
+        <button type="button" class="outlined" id="prepareBackup">Prepare backup</button>
+        <button type="button" class="outlined" id="chooseBackup">Choose backup file</button>
+      </div>
+      <input type="file" id="backupFile" accept=".json,application/json" hidden>
+      <p id="backupStatus" role="status"></p>
+      <details id="backupReview" hidden>
+        <summary>Review backup contents</summary>
+        <pre id="backupContents" tabindex="0"></pre>
+      </details>
+      <button type="button" class="primary" id="downloadBackup" hidden>Download backup</button>
+      <button type="button" class="primary" id="restoreBackup" hidden>Restore backup</button>
+    </dialog>
     <template id="tile">
       <article class="movie-card">
         <a>

@@ -1,4 +1,5 @@
 import { $, hosted, clock, playbackInfo } from "./player.js";
+import { setupLibraryBackup } from "./library-backup.js";
 
 const samples = [
   [
@@ -168,6 +169,13 @@ export async function initLibrary() {
   } catch {
     db = null;
   }
+  setupLibraryBackup(() => db, samples, () => {
+    offline = false;
+    $("librarySearch").value = "";
+    $("librarySource").value = "all";
+    $("offlineOnly").setAttribute("aria-pressed", "false");
+    resetPage();
+  });
 }
 
 async function withCaption(entry) {

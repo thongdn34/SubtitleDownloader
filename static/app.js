@@ -2,6 +2,7 @@ import { $, hosted, playbackInfo, setIcon, setMovie, setSubtitle } from "./playe
 import { toggleMenu } from "./landing.js";
 import { languageLabel, putMatch, readMatch, searchOptions } from "./search-options.js";
 import { describeSubtitleFailure } from "./subtitle-recovery.js";
+import { browserFileBytes, matchingBackupTrack } from "./library-backup.js";
 import "./discovery.js";
 import {
   availability,
@@ -24,6 +25,7 @@ import {
 
 let auth = { key: "" };
 let movie, query, pendingOpen, pendingCaption, afterKey, refreshAccount, retryTimer;
+let relinking;
 let keySession = 0;
 let results = [];
 let generation = 0;
@@ -267,7 +269,9 @@ function clearMovie() {
   stopWatching();
   generation++;
   pendingOpen = movie = null;
+  relinking = undefined;
   drawPlayerStart();
+  drawBackupTrack();
   putMatch(null);
   connecting(false);
   clearTrack();
@@ -295,7 +299,9 @@ function selectMovie(data, entry) {
   showPage(true);
   movie = data;
   movie.entry = entry;
+  relinking = undefined;
   drawPlayerStart();
+  drawBackupTrack();
   putMatch(entry);
   $("movieTitle").textContent = entry.title;
   loadAtPosition(data, entry);
@@ -352,6 +358,7 @@ function connecting(active) {
 
 function openStream(saved) {
   if (movie || pendingOpen) return pendingOpen;
+  saved ??= relinking?.kind === "stream" ? relinking : undefined;
   const url = $("streamUrl").value.trim();
   if (!url) {
     message("Paste a local Stremio stream link first.");
@@ -369,7 +376,7 @@ function openStream(saved) {
         saved ||
         (await recordFor(url, title || displayName(name) || "Stremio stream"));
       if (generation !== current) return;
-      Object.assign(entry, { link: url, name, size, kind: "stream" });
+      Object.assign(entry, { source: url, link: url, name, size, kind: "stream" });
       if (saved) $("streamTitle").value = entry.title;
       selectMovie(
         {
@@ -411,7 +418,7 @@ $("streamForm").onsubmit = (event) => {
   openStream();
 };
 $("streamUrl").oninput = () => {
-  clearMovie();
+  changeSourceInput();
   $("streamTitle").value = "";
 };
 $("streamTitle").oninput = () => {
@@ -427,6 +434,7 @@ $("streamTitle").oninput = () => {
 function openPath(saved) {
   if (hosted || streaming) return;
   if (movie || pendingOpen) return pendingOpen;
+  saved ??= ["file", "path"].includes(relinking?.kind) ? relinking : undefined;
   const path = $("path").value.trim();
   if (!path) return;
   const current = generation;
@@ -437,12 +445,14 @@ function openPath(saved) {
         const source = path.replace(/^"|"$/g, "");
         const entry = saved || (await recordFor(source, displayName(name)));
         if (generation !== current) return;
-        Object.assign(entry, { path: source, kind: "path", name });
+        Object.assign(entry, { source, path: source, kind: "path", name });
         selectMovie({ movie: id, name, url: "/media/" + id }, entry);
       }
     })
     .catch((error) => {
-      if (generation === current) message(error.message);
+      if (generation !== current) return;
+      if (saved?.kind === "path") startRelink(saved);
+      message(error.message);
     })
     .finally(() => {
       if (generation === current) pendingOpen = null;
@@ -452,9 +462,14 @@ function openPath(saved) {
 
 async function browse(file, saved) {
   if (!file) return;
-  const name = saved?.name || file.name;
+  const relink = !saved && ["file", "path"].includes(relinking?.kind);
+  if (relink) saved = relinking;
+  const name = file.name || saved?.name;
   if (!/\.(mkv|mp4|avi|mov|wmv|webm|m4v)$/i.test(name))
     return message("Choose a movie file.");
+  const expectedBytes = relink && browserFileBytes(saved);
+  if (expectedBytes && expectedBytes !== file.size)
+    return message("This file has a different size. Choose the original movie to resume playback.");
   if (streaming) sourceMode(false);
   else clearMovie();
   $("path").value = name;
@@ -462,11 +477,23 @@ async function browse(file, saved) {
   const current = generation;
   const entry = saved || (await recordFor(source, displayName(name)));
   if (current !== generation) return;
-  Object.assign(entry, { kind: "file", name });
+  Object.assign(entry, { source, kind: "file", name, path: undefined });
   selectMovie({ file, name, url: URL.createObjectURL(file) }, entry);
 }
 
-$("path").oninput = clearMovie;
+function startRelink(entry) {
+  relinking = entry;
+  $("movieTitle").textContent = entry.title;
+  drawPlayerStart();
+}
+
+function changeSourceInput() {
+  const saved = relinking;
+  clearMovie();
+  if (saved) startRelink(saved);
+}
+
+$("path").oninput = changeSourceInput;
 $("path").onchange = () => openPath();
 $("path").onpaste = (event) => {
   const text = event.clipboardData?.getData("text/plain").trim();
@@ -683,14 +710,13 @@ async function preview(file) {
       "." +
       (file.language || $("language").value) +
       ".srt";
-    setSubtitle({
+    await loadCaption({
       data,
       name: file.name,
       filename,
       source: "OpenSubtitles",
       fileId: file.id,
-    });
-    checkpoint();
+    }, id);
   } catch (error) {
     if (id !== selection) return;
     showSubtitleRecovery(error, "preview", () => {
@@ -703,10 +729,37 @@ async function preview(file) {
 
 function drawPlayerStart() {
   $("playerStart").hidden = !!movie;
+  $("playerStartHint").textContent = relinking
+    ? relinking.kind === "stream"
+      ? hosted ? "Open this backup in the desktop player to reconnect the Stremio stream." :
+        "Paste the Stremio link for this movie to resume playback."
+      : hosted ? "Browse for the original movie in its new location to resume playback." :
+        "Browse for the original movie or paste its new path to resume playback."
+    : "Try a sample with captions, or load a subtitle file and choose your video.";
   $("pendingCaption").hidden = !pendingCaption;
   $("pendingCaptionStatus").textContent = pendingCaption
     ? "Ready to load " + pendingCaption.name + ". Choose a video to use it with."
     : "";
+}
+
+function drawBackupTrack() {
+  $("restoredTrack").hidden = !movie?.entry.backupTrack;
+}
+
+function applyCaption(caption, savedTrack) {
+  if (savedTrack) {
+    delete movie.entry.backupTrack;
+    caption = { ...caption, syncPoints: savedTrack.syncPoints };
+  }
+  setSubtitle(caption, savedTrack);
+  checkpoint();
+  drawBackupTrack();
+}
+
+async function loadCaption(caption, id) {
+  const savedTrack = await matchingBackupTrack(movie.entry, caption);
+  if (id !== selection) return;
+  applyCaption(caption, savedTrack);
 }
 
 async function loadLocal(file) {
@@ -727,9 +780,8 @@ async function loadLocal(file) {
       ? (await import("./subtitles.js")).parseSubtitle(await file.arrayBuffer())
       : await post("local", file);
     if (id !== selection) return;
-    setSubtitle({ data, name: file.name, source: "Local" });
-    checkpoint();
-    if (results.length) render();
+    await loadCaption({ data, name: file.name, source: "Local" }, id);
+    if (id === selection && results.length) render();
   } catch (error) {
     if (id === selection) message(error.message);
   }
@@ -811,15 +863,22 @@ async function route() {
         "Movie no longer in history. Open a file or stream to continue.",
       );
     const { file, entry } = saved;
+    if ((entry.kind === "file" && !entry.source) || (entry.kind === "stream" && !entry.link)) {
+      if (entry.kind === "stream" && !hosted) sourceMode(true);
+      startRelink(entry);
+      return;
+    }
     if (entry.sample) {
       const name = entry.title + ".mp4";
       $("path").value = name;
       const { url, cached } = await loadSample(entry);
+      const savedTrack = await matchingBackupTrack(entry, entry.caption);
       if (current !== generation) {
         if (url.startsWith("blob:")) URL.revokeObjectURL(url);
         return;
       }
       selectMovie({ name, url }, entry);
+      if (savedTrack) applyCaption(entry.caption, savedTrack);
       $("bigplay").focus({ preventScroll: true });
       if (hosted) await updateOffline(entry, { cached, copyMissing: entry.copyMissing && !cached });
     } else if (entry.path) {
@@ -866,10 +925,12 @@ async function route() {
         message(error.message);
       }
     } else if (file) browse(file, entry);
-    else
+    else {
+      startRelink(entry);
       throw Error(entry.copyMissing
         ? "Your browser removed this offline copy. Browse for the original video to restore playback and save it again."
         : "Browse for the original file to resume this movie.");
+    }
   } catch (error) {
     if (current === generation) message(error.message);
   }

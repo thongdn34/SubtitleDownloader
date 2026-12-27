@@ -67,6 +67,12 @@ Keep Subframe running on this computer. Watching offline works without internet 
 
 If the browser removes a copy, reopen the original video to recover its captions and progress, then save it again. If browser storage is full, use **Offline** to remove a copy or free disk space. For a missing Stremio copy, start the original stream in Stremio and reopen the movie from Home. A save interrupted by a desktop restart can start again with **Save offline**. The storage summary shows the space used by unfinished saves. Close all Subframe desktop instances before clearing leftover `.part` files.
 
+### Back up or move your library
+
+On Home, choose **Backup and restore** to review and download a versioned JSON backup of your preferences, watch history, and subtitle settings. Review imported data before restoring it. Existing entries with the same ID keep their current state.
+
+Backups exclude video files, caption text, credentials, file paths, and stream links. After restoring into a new browser profile, open a history entry and choose the original video in its new location. Load the matching subtitle again to reapply its saved timing. Keep your media and caption files separately.
+
 The theme menu remembers Dark, Light or System. The help bubble answers common questions locally. If a support provider is available, set the `SUBFRAME_CHAT_URL` environment variable to its HTTPS chat page to add a live chat link. The viewer stories are illustrative.
 
 ## Find and preview a subtitle

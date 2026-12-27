@@ -60,5 +60,12 @@ document.addEventListener("DOMContentLoaded", () => {
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") toggle(false);
   });
+  window.addEventListener("subframe-profile-restored", () => {
+    try {
+      themeMode = localStorage.getItem("subframe.theme") || themeMode;
+    } catch {}
+    applyTheme(themeMode);
+    update();
+  });
   update();
 });

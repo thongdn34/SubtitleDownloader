@@ -459,6 +459,18 @@ progress::-moz-progress-bar {
 .history-pages button {
   margin-top: 24px;
 }
+#openBackup {
+  margin-top: 24px;
+}
+.backup-actions {
+  flex-wrap: wrap;
+}
+#backupContents {
+  max-height: 35vh;
+  overflow: auto;
+  padding: 12px;
+  background: var(--bg);
+}
 #moreQuotes {
   margin: 24px auto 0;
 }

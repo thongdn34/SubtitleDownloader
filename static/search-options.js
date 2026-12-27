@@ -14,14 +14,22 @@ export function languageLabel(code) {
 }
 
 for (const [code, name] of languageNames) addLanguage.add(new Option(name, code));
-try {
-  const saved = JSON.parse(localStorage.getItem(storageKey));
-  if (languageNames.has(saved?.language)) language.value = saved.language;
-  if (["include", "only", "exclude"].includes(saved?.hearingImpaired)) hearingImpaired.value = saved.hearingImpaired;
-  if (Array.isArray(saved?.extra)) {
-    extra = [...new Set(saved.extra)].filter(code => languageNames.has(code) && code !== language.value).slice(0, extraLimit);
-  }
-} catch {}
+
+function loadPreferences() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey));
+    if (languageNames.has(saved?.language)) language.value = saved.language;
+    if (["include", "only", "exclude"].includes(saved?.hearingImpaired)) hearingImpaired.value = saved.hearingImpaired;
+    if (Array.isArray(saved?.extra)) {
+      extra = [...new Set(saved.extra)].filter(code => languageNames.has(code) && code !== language.value).slice(0, extraLimit);
+    }
+  } catch {}
+  drawLanguages();
+}
+
+export function subtitlePreferences() {
+  return { language: language.value, hearingImpaired: hearingImpaired.value, extra };
+}
 
 function changed(kind) {
   options.dispatchEvent(new CustomEvent("settingschange", { detail: kind }));
@@ -48,7 +56,7 @@ function drawLanguages() {
 
 function savePreferences() {
   try {
-    localStorage.setItem(storageKey, JSON.stringify({ language: language.value, hearingImpaired: hearingImpaired.value, extra }));
+    localStorage.setItem(storageKey, JSON.stringify(subtitlePreferences()));
   } catch {}
   drawLanguages();
   changed("preferences");
@@ -64,7 +72,11 @@ addLanguage.onchange = () => {
   extra.push(addLanguage.value);
   savePreferences();
 };
-drawLanguages();
+loadPreferences();
+window.addEventListener("subframe-profile-restored", () => {
+  loadPreferences();
+  changed("preferences");
+});
 
 const fields = [$("matchTitle"), $("matchSeason"), $("matchEpisode")];
 const [titleInput, seasonInput, episodeInput] = fields;

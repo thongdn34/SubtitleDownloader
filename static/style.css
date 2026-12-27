@@ -333,7 +333,7 @@ input::placeholder {
 #browse .icon {
   width: 17px;
 }
-select {
+:where(.field, .sort) select {
   appearance: none;
   width: 100%;
   height: 100%;

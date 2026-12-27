@@ -114,7 +114,7 @@
         </form>
         <input type="file" id="movies" accept=".mkv,.mp4,.avi,.mov,.wmv,.webm,.m4v" hidden>
         <div id="playerStart" class="panel" aria-label="Start playback">
-          <p>Try a sample with captions, or load a subtitle file and choose your video.</p>
+          <p id="playerStartHint">Try a sample with captions, or load a subtitle file and choose your video.</p>
           <div class="start-actions">
             <a class="outlined" href="{{ first_sample }}" data-route>{{icon("play")}}Try a sample</a>
             <button id="chooseFirstSubtitle" type="button" class="outlined">{{icon("upload")}}Load subtitle file</button>
@@ -168,6 +168,7 @@
               <button id="exportSrt" type="button" aria-label="Export adjusted SRT" title="Export adjusted SRT">{{icon("download")}}Export SRT</button>
               <button id="remove">Remove</button>
             </div>
+            <p id="restoredTrack" role="status" hidden>Load the same subtitle track to apply its backed-up timing and visibility.</p>
             <p id="exportStatus" role="status" hidden></p>
             <details id="driftSync" class="player-settings" hidden>
               <summary>Two-point sync <span id="driftActive" hidden>Applied</span></summary>

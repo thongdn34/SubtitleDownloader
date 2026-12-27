@@ -475,16 +475,19 @@ screen.addEventListener("keydown", (event) => {
 
 const appearanceKey = "subframe.captionAppearance";
 const appearance = { size: $("captionSize"), contrast: $("captionContrast") };
-try {
-  const preferences = JSON.parse(localStorage.getItem(appearanceKey));
-  for (const [key, select] of Object.entries(appearance)) {
-    if ([...select.options].some(option => option.value === preferences?.[key]))
-      select.value = preferences[key];
-  }
-} catch {}
 function drawAppearance() {
   video.dataset.captionSize = appearance.size.value;
   video.dataset.captionContrast = appearance.contrast.value;
+}
+function restoreAppearance() {
+  try {
+    const preferences = JSON.parse(localStorage.getItem(appearanceKey));
+    for (const [key, select] of Object.entries(appearance)) {
+      if ([...select.options].some(option => option.value === preferences?.[key]))
+        select.value = preferences[key];
+    }
+  } catch {}
+  drawAppearance();
 }
 for (const select of Object.values(appearance)) select.onchange = () => {
   drawAppearance();
@@ -492,4 +495,5 @@ for (const select of Object.values(appearance)) select.onchange = () => {
     localStorage.setItem(appearanceKey, JSON.stringify({ size: appearance.size.value, contrast: appearance.contrast.value }));
   } catch {}
 };
-drawAppearance();
+window.addEventListener("subframe-profile-restored", restoreAppearance);
+restoreAppearance();

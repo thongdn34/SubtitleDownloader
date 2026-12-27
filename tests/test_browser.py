@@ -1,5 +1,6 @@
 """Optional UI regression tests with Chrome and no external network access."""
 
+import json
 import os
 import re
 from pathlib import Path
@@ -577,6 +578,65 @@ def test_playback_shortcuts_and_caption_appearance(page):
     page.reload()
     playwright.expect(video).to_have_attribute("data-caption-size", "large")
     playwright.expect(video).to_have_attribute("data-caption-contrast", "high")
+
+
+def test_profile_backup_restores_preferences_and_relinks_moved_video(page, tmp_path):
+    page.set_input_files("#movies", SAMPLE)
+    playwright.expect(page.locator("#saveOffline")).to_be_visible()
+    play_and_pause(page)
+    page.set_input_files("#subtitle", DRIFT_CAPTIONS)
+    page.locator("#driftSync summary").click()
+    page.fill("#videoTime1", "2")
+    page.fill("#videoTime2", "14")
+    page.get_by_role("button", name="Apply sync").click()
+    page.click("#later")
+    page.select_option("#language", "fr")
+    page.get_by_text("Caption appearance and shortcuts", exact=True).click()
+    page.select_option("#captionSize", "large")
+    page.click('nav a[href="/home"]')
+    page.click("#openBackup")
+    page.click("#prepareBackup")
+    playwright.expect(page.locator("#backupStatus")).to_contain_text("1 movie ready")
+    with page.expect_download() as download:
+        page.click("#downloadBackup")
+    archive = download.value.path()
+    text = archive.read_text(encoding="utf-8")
+    backup = json.loads(text)
+    assert backup["version"] == 1
+    assert backup["preferences"]["subtitles"]["language"] == "fr"
+    assert backup["preferences"]["appearance"]["size"] == "large"
+    record, = backup["history"]
+    assert record["track"]["delay"] == 1
+    assert record["track"]["syncPoints"] == [[1000, 2000], [11000, 14000]]
+    assert str(SAMPLE) not in text and "Early line" not in text
+    assert not {"source", "path", "cached", "copyBytes", "caption", "thumb"}.intersection(record)
+    moved = tmp_path / "Moved copy.mp4"
+    moved.write_bytes(SAMPLE.read_bytes())
+    origin = page.url.split("/home", 1)[0]
+    fresh = page.context.browser.new_page(reduced_motion="reduce")
+    try:
+        fresh.route("**/*", lambda route: route.continue_() if route.request.url.startswith(
+            (origin + "/", "blob:")
+        ) else route.abort())
+        fresh.goto(origin + "/home")
+        fresh.click("#openBackup")
+        fresh.set_input_files("#backupFile", archive)
+        playwright.expect(fresh.locator("#backupStatus")).to_contain_text("ready to restore")
+        fresh.click("#restoreBackup")
+        playwright.expect(fresh.locator("#backupStatus")).to_contain_text("Restored 1 movie")
+        fresh.locator("#libraryBackup .close").click()
+        fresh.locator(".movie-card a").first.click()
+        playwright.expect(fresh.locator("#playerStartHint")).to_contain_text("new path")
+        fresh.set_input_files("#movies", moved)
+        playwright.expect(fresh.locator("#time")).to_have_text("0:04 / 0:16")
+        playwright.expect(fresh.locator("#language")).to_have_value("fr")
+        playwright.expect(fresh.locator("video")).to_have_attribute("data-caption-size", "large")
+        fresh.set_input_files("#subtitle", DRIFT_CAPTIONS)
+        playwright.expect(fresh.locator("#driftActive")).to_be_visible()
+        playwright.expect(fresh.locator("#delay")).to_have_text("0.1s")
+        assert fresh.url.endswith("id=" + record["id"])
+    finally:
+        fresh.context.close()
 
 
 def test_first_run_can_pick_a_subtitle_before_the_video(page):
