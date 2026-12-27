@@ -8,9 +8,10 @@ const redirects = new Set([301, 302, 303, 307, 308]);
 const responseHeaders = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
 
 class Problem extends Error {
-  constructor(message, status = 400, retryAfter) {
+  constructor(message, status = 400, { code, retryAfter } = {}) {
     super(message);
     this.status = status;
+    this.code = code;
     this.retryAfter = retryAfter;
   }
 }
@@ -74,10 +75,19 @@ async function api(endpoint, auth, signal, { params, payload } = {}) {
       url.search = target.search;
       continue;
     }
-    if ([401, 403].includes(response.status)) throw new Problem("Check your OpenSubtitles API key and sign-in details.", 401);
-    if ([406, 429].includes(response.status)) throw new Problem("OpenSubtitles quota reached. Try again later.", 429);
+    if ([401, 403].includes(response.status)) {
+      const code = endpoint === "login" ? "invalid_login" : auth.token ? "auth_required" : "invalid_key";
+      throw new Problem("OpenSubtitles rejected your credentials.", 401, { code });
+    }
+    if ([406, 429].includes(response.status)) {
+      const value = response.headers.get("Retry-After");
+      const seconds = /^[0-9]{1,5}$/.test(value) ? Number(value) : 0;
+      throw new Problem("OpenSubtitles quota reached.", 429, {
+        code: "provider_quota", retryAfter: seconds > 0 && seconds <= 86400 ? seconds : undefined,
+      });
+    }
     if (params?.moviehash && [400, 404, 422].includes(response.status)) return { data: [] };
-    if (!response.ok) throw new Problem("OpenSubtitles returned HTTP " + response.status + ".", 502);
+    if (!response.ok) throw new Problem("OpenSubtitles returned HTTP " + response.status + ".", 502, { code: "provider_unavailable" });
     const bytes = await readLimited(response, maxApiJson, new Problem("OpenSubtitles returned too much data.", 502));
     const result = JSON.parse(new TextDecoder().decode(bytes));
     if (!result || typeof result !== "object" || Array.isArray(result))
@@ -192,7 +202,7 @@ async function login(data, signal) {
   if (typeof data.username !== "string" || !data.username || typeof data.password !== "string" || !data.password)
     throw new Problem("Enter your username and password.");
   const { token, base_url } = await api("login", data, signal, { payload: { username: data.username, password: data.password } });
-  if (!token) throw new Problem("OpenSubtitles did not return a login token.", 401);
+  if (!token) throw new Problem("OpenSubtitles did not return a login token.", 401, { code: "invalid_login" });
   return { token, apiHost: base_url === "vip-api.opensubtitles.com" ? base_url : undefined };
 }
 
@@ -208,10 +218,10 @@ async function checkRateLimit(limiter, path, request) {
       signal: AbortSignal.timeout(2000),
     });
   } catch {
-    throw new Problem("The subtitle service is temporarily unavailable.", 503);
+    throw new Problem("The subtitle service is temporarily unavailable.", 503, { code: "service_unavailable" });
   }
-  if (response.status === 429) throw new Problem("Too many requests. Try again in a minute.", 429, 60);
-  if (response.status !== 204) throw new Problem("The subtitle service is temporarily unavailable.", 503);
+  if (response.status === 429) throw new Problem("Too many requests. Try again in a minute.", 429, { code: "rate_limited", retryAfter: 60 });
+  if (response.status !== 204) throw new Problem("The subtitle service is temporarily unavailable.", 503, { code: "service_unavailable" });
 }
 
 export default {
@@ -235,20 +245,20 @@ export default {
       try { data = JSON.parse(new TextDecoder().decode(bytes)); }
       catch { throw new Problem("Invalid request."); }
       if (typeof data?.key !== "string" || !/^[!-~]{1,512}$/.test(data.key))
-        throw new Problem("Enter a valid OpenSubtitles API key.", 401);
+        throw new Problem("Enter a valid OpenSubtitles API key.", 401, { code: "invalid_key" });
       if (data.token && (typeof data.token !== "string" || !/^[!-~]{1,8192}$/.test(data.token)))
-        throw new Problem("Sign in to OpenSubtitles again.", 401);
+        throw new Problem("Sign in to OpenSubtitles again.", 401, { code: "auth_required" });
       upstreamSignal = AbortSignal.timeout(25000);
       const result = await handler(data, upstreamSignal);
       return result instanceof Response ? result : Response.json(result, { headers: responseHeaders });
     } catch (error) {
       const problem = error instanceof Problem ? error : upstreamSignal?.aborted
-        ? new Problem("OpenSubtitles took too long to respond. Try again later.", 504)
-        : new Problem("Could not reach OpenSubtitles. Try again later.", 502);
+        ? new Problem("OpenSubtitles took too long to respond. Try again later.", 504, { code: "provider_timeout" })
+        : new Problem("Could not reach OpenSubtitles. Try again later.", 502, { code: "provider_unavailable" });
       status = problem.status;
       const headers = new Headers(responseHeaders);
       if (problem.retryAfter) headers.set("Retry-After", String(problem.retryAfter));
-      return Response.json({ error: problem.message }, { status, headers });
+      return Response.json({ error: problem.message, code: problem.code }, { status, headers });
     } finally {
       if (path) console.info({ event: "subtitle_api", path, status, durationMs: Date.now() - started });
     }

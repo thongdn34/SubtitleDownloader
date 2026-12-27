@@ -7,6 +7,7 @@
         <button id="openFile">{{icon("folder-open")}}Open movie</button>
         <button id="fromPath" {% if hosted %}hidden{% endif %} aria-label="Open by file path" title="Open by file path">{{icon("chevron-down")}}</button>
       </div>
+      <a class="outlined" href="{{ first_sample }}" data-route>{{icon("play")}}Try a sample</a>
       <button id="fromStream" {% if hosted %}hidden{% endif %}>{{icon("link-2")}}Stremio link</button>
     </div>
     <small>or drag and drop a video anywhere</small>

@@ -37,6 +37,7 @@ const samples = [
   thumb: "/static/samples/" + id + ".webp",
   caption: {
     name: title + ".en.srt",
+    source: "Sample",
     data: {
       cues: [
         [0.1, duration / 2, first],

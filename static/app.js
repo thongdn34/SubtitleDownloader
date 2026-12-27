@@ -1,6 +1,7 @@
 import { $, hosted, playbackInfo, setIcon, setMovie, setSubtitle } from "./player.js";
 import { toggleMenu } from "./landing.js";
 import { languageLabel, putMatch, readMatch, searchOptions } from "./search-options.js";
+import { describeSubtitleFailure } from "./subtitle-recovery.js";
 import "./discovery.js";
 import {
   availability,
@@ -22,7 +23,8 @@ import {
 } from "./library.js";
 
 let auth = { key: "" };
-let movie, query, pendingOpen, afterKey;
+let movie, query, pendingOpen, pendingCaption, afterKey, refreshAccount, retryTimer;
+let keySession = 0;
 let results = [];
 let generation = 0;
 let requestId = 0;
@@ -59,38 +61,89 @@ function message(
 
 async function post(endpoint, data) {
   const binary = data instanceof File;
-  const response = await fetch("/api/" + endpoint, {
-    method: "POST",
-    headers: {
-      "X-Subframe": "1",
-      "Content-Type": binary ? "application/octet-stream" : "application/json",
-    },
-    body: binary ? data : JSON.stringify(data),
-  });
+  let response;
+  try {
+    response = await fetch("/api/" + endpoint, {
+      method: "POST",
+      headers: {
+        "X-Subframe": "1",
+        "Content-Type": binary ? "application/octet-stream" : "application/json",
+      },
+      body: binary ? data : JSON.stringify(data),
+    });
+  } catch (error) {
+    if (!["search", "login", "download"].includes(endpoint)) throw error;
+    throw Object.assign(Error("Could not reach the subtitle service."), {
+      code: navigator.onLine ? "service_unavailable" : "offline",
+    });
+  }
   if (hosted && endpoint === "download" && response.ok) {
     const { parseSubtitle } = await import("./subtitles.js");
     return parseSubtitle(await response.arrayBuffer());
   }
-  if (response.status === 413) throw Error("Choose a subtitle under 4 MB.");
-  if (!response.headers.get("Content-Type")?.includes("application/json"))
-    throw Error(hosted ? "The subtitle service is unavailable. Try again later." : "Restart the local server and try again.");
-  const result = await response.json();
+  if (response.status === 413 && (endpoint === "local" || endpoint === "download"))
+    throw Error("Choose a subtitle under 4 MB.");
+  const result = response.headers.get("Content-Type")?.includes("application/json")
+    ? await response.json().catch(() => null) : null;
   if (!response.ok) {
-    const error = Error(result.error);
-    error.status = response.status;
-    throw error;
+    const retry = response.headers.get("Retry-After");
+    const seconds = /^[0-9]{1,5}$/.test(retry) ? Number(retry) : 0;
+    throw Object.assign(Error(result?.error || "The subtitle service is unavailable."), {
+      status: response.status, code: result?.code,
+      retryAfter: seconds > 0 && seconds <= 86400 ? seconds : 0,
+    });
   }
+  if (!result) throw Error(hosted ? "The subtitle service is unavailable. Try again later." : "Restart the local server and try again.");
   return result;
 }
 
-function keyDialog(next, error) {
+function keyDialog(next, { activity = "search", error, account = false } = {}) {
+  keySession++;
   afterKey = next;
+  refreshAccount = error?.code === "auth_required";
   $("secret").value = auth.key;
   $("clear").hidden = !auth.key;
-  $("apply").textContent = next ? "Use key and continue" : "Use key";
-  message(error, "keyError");
-  $("credentials").showModal();
+  $("keyUseLocal").hidden = !next;
+  $("accountSettings").open = account || refreshAccount;
+  $("keyPurpose").textContent = next
+    ? "Copy your consumer API key from OpenSubtitles and paste it here to " + (activity === "search" ? "search for this video." : "preview this subtitle.")
+    : "Use an OpenSubtitles consumer API key to find and download subtitles.";
+  $("apply").textContent = next ? (activity === "search" ? "Use key and search" : "Use key and preview") : "Use key";
+  $("apply").disabled = false;
+  message(error ? describeSubtitleFailure(error).detail : "", "keyError");
+  if (!$("credentials").open) $("credentials").showModal();
   $("secret").focus();
+}
+
+function clearSubtitleRecovery() {
+  clearTimeout(retryTimer);
+  $("subtitleRecovery").hidden = true;
+  $("retrySubtitles").onclick = $("recoveryKey").onclick = null;
+}
+
+function showSubtitleRecovery(error, activity, retry) {
+  clearSubtitleRecovery();
+  const state = describeSubtitleFailure(error);
+  $("recoveryTitle").textContent = state.title;
+  $("recoveryDetail").textContent = state.detail;
+  const key = $("recoveryKey");
+  const offerAccount = state.code === "provider_quota" && !auth.token;
+  key.hidden = !state.key && !offerAccount;
+  key.textContent = state.key || "Sign in to OpenSubtitles";
+  key.onclick = () => keyDialog(retry, { activity, error: state.key ? error : undefined, account: offerAccount });
+  const retryButton = $("retrySubtitles");
+  retryButton.hidden = !state.retry;
+  retryButton.textContent = activity === "search" ? "Retry search" : "Retry preview";
+  retryButton.onclick = retry;
+  retryButton.disabled = Boolean(state.retry && error.retryAfter);
+  if (retryButton.disabled) {
+    retryTimer = setTimeout(() => {
+      retryButton.disabled = false;
+      $("recoveryDetail").textContent = "You can retry now or load a subtitle file.";
+    }, error.retryAfter * 1000);
+  }
+  $("subtitleRecovery").hidden = false;
+  if (activity === "search") $("subtitleRecovery").scrollIntoView({ block: "nearest", behavior: "instant" });
 }
 
 function changeAuth(next) {
@@ -113,8 +166,10 @@ document.querySelectorAll(".close").forEach((button) => {
   button.onclick = () => button.closest("dialog").close();
 });
 $("credentials").onclose = () => {
+  if ($("credentials").open) return;
+  keySession++;
   $("settings").reset();
-  $("settings").querySelector("details").open = false;
+  $("accountSettings").open = false;
   afterKey = null;
 };
 $("settings").onsubmit = async (event) => {
@@ -123,25 +178,33 @@ $("settings").onsubmit = async (event) => {
   if (!key) return message("Enter your API key.", "keyError");
   const username = $("username").value.trim();
   const password = $("password").value;
+  const session = keySession;
+  const resume = afterKey;
+  message("", "keyError");
   $("apply").disabled = true;
   try {
-    let token = auth.key === key ? auth.token : undefined;
-    let apiHost = auth.key === key ? auth.apiHost : undefined;
+    const reuse = auth.key === key && !refreshAccount;
+    let token = reuse ? auth.token : undefined;
+    let apiHost = reuse ? auth.apiHost : undefined;
     if (username || password) {
       const data = await post("login", { key, username, password });
       token = data.token;
       apiHost = data.apiHost;
     }
-    if (!$("credentials").open) return;
+    if (session !== keySession || !$("credentials").open) return;
     changeAuth({ key, token, apiHost });
     $("credentials").close();
     message();
-    afterKey?.();
+    resume?.();
   } catch (error) {
-    message(error.message, "keyError");
+    if (session === keySession && $("credentials").open) message(describeSubtitleFailure(error).detail, "keyError");
   } finally {
-    $("apply").disabled = false;
+    if (session === keySession) $("apply").disabled = false;
   }
+};
+$("keyUseLocal").onclick = () => {
+  $("credentials").close();
+  $("subtitle").click();
 };
 $("clear").onclick = () => {
   changeAuth({ key: "" });
@@ -180,6 +243,7 @@ function empty(title, detail) {
 }
 
 function resetResults() {
+  clearSubtitleRecovery();
   requestId++;
   results = [];
   query = null;
@@ -203,6 +267,7 @@ function clearMovie() {
   stopWatching();
   generation++;
   pendingOpen = movie = null;
+  drawPlayerStart();
   putMatch(null);
   connecting(false);
   clearTrack();
@@ -230,6 +295,7 @@ function selectMovie(data, entry) {
   showPage(true);
   movie = data;
   movie.entry = entry;
+  drawPlayerStart();
   putMatch(entry);
   $("movieTitle").textContent = entry.title;
   loadAtPosition(data, entry);
@@ -241,7 +307,17 @@ function selectMovie(data, entry) {
     setSubtitle(caption, entry);
   }
   watch(entry, movie.file);
-  empty("Ready to search", "Search for subtitles in your selected language.");
+  if (entry.sample) {
+    empty("Try the sample captions", "Press Play to see the included captions, then adjust their timing or export them.");
+  } else {
+    empty("Add subtitles", "Load a subtitle file or search OpenSubtitles for this video.");
+    if (pendingCaption) {
+      const file = pendingCaption;
+      pendingCaption = undefined;
+      drawPlayerStart();
+      loadLocal(file);
+    }
+  }
 }
 
 function displayName(name) {
@@ -444,6 +520,7 @@ function render() {
     const icon = active ? "circle-check" : downloaded ? "check" : "play";
     const row = document.createElement("button");
     row.className = "result";
+    row.id = "subtitle-result-" + file.id;
     row.setAttribute("aria-pressed", String(active));
     row.dataset.status = status;
     row.title = status + " · OpenSubtitles · " + file.name;
@@ -467,7 +544,7 @@ function render() {
     row
       .querySelector(":scope > svg use")
       .setAttribute("href", "/static/icons.svg#" + icon);
-    row.onclick = () => preview(file, row);
+    row.onclick = () => preview(file);
     $("list").append(row);
   }
 }
@@ -475,7 +552,7 @@ function render() {
 async function search(more = false) {
   const current = generation;
   await (streaming ? openStream() : openPath());
-  if (current !== generation || $("search").disabled) return;
+  if (current !== generation || $("search").disabled || (more && !query?.more)) return;
   if (!movie) {
     if (hosted) {
       message("Choose a movie or drop one into the player first.");
@@ -500,7 +577,13 @@ async function search(more = false) {
     message(error.message);
     return;
   }
-  if (!auth.key) return keyDialog(() => search(more));
+  if (!auth.key) {
+    const requested = requestId;
+    return keyDialog(() => {
+      if (current === generation && requested === requestId) search(more);
+    });
+  }
+  clearSubtitleRecovery();
   message();
   if (!more) {
     resetResults();
@@ -534,10 +617,10 @@ async function search(more = false) {
     else render();
   } catch (error) {
     if (id !== requestId) return;
-    if (!more)
-      empty("Search unavailable", "Check the message above and try again.");
-    if (error.status === 401) keyDialog(() => search(more), error.message);
-    else message(error.message);
+    if (!more) $("empty").hidden = true;
+    showSubtitleRecovery(error, "search", () => {
+      if (id === requestId) search(more);
+    });
   } finally {
     if (id === requestId) busy(false);
   }
@@ -549,11 +632,17 @@ $("find").onsubmit = (event) => {
 };
 $("more").onclick = () => search(true);
 
-async function preview(file, row) {
+async function preview(file) {
+  const row = $("subtitle-result-" + file.id);
+  if (!row || row.disabled) return;
   const id = ++selection;
+  clearSubtitleRecovery();
   message();
-  if (!cache.has(file.id) && !auth.key)
-    return keyDialog(() => preview(file, row));
+  if (!cache.has(file.id) && !auth.key) {
+    return keyDialog(() => {
+      if (id === selection) preview(file);
+    }, { activity: "preview" });
+  }
   row.disabled = true;
   row.querySelector("small").textContent = "Loading subtitle…";
   try {
@@ -577,21 +666,36 @@ async function preview(file, row) {
     checkpoint();
   } catch (error) {
     if (id !== selection) return;
-    if (error.status === 401)
-      keyDialog(() => preview(file, row), error.message);
-    else message(error.message);
+    showSubtitleRecovery(error, "preview", () => {
+      if (id === selection) preview(file);
+    });
   } finally {
     if (results.length) render();
   }
 }
 
+function drawPlayerStart() {
+  $("playerStart").hidden = !!movie;
+  $("pendingCaption").hidden = !pendingCaption;
+  $("pendingCaptionStatus").textContent = pendingCaption
+    ? "Ready to load " + pendingCaption.name + ". Choose a video to use it with."
+    : "";
+}
+
 async function loadLocal(file) {
   if (!file) return;
   const id = ++selection;
+  clearSubtitleRecovery();
   message();
   try {
     if (file.size > 4 * 1024 * 1024)
       throw Error("Choose a subtitle under 4 MB.");
+    if (!movie) {
+      pendingCaption = file;
+      drawPlayerStart();
+      $(streaming ? "streamUrl" : "browse").focus();
+      return;
+    }
     const data = hosted
       ? (await import("./subtitles.js")).parseSubtitle(await file.arrayBuffer())
       : await post("local", file);
@@ -608,7 +712,16 @@ $("remove").onclick = () => {
   clearTrack();
   if (results.length) render();
 };
-$("load").onclick = () => $("subtitle").click();
+function chooseLocalSubtitle() {
+  $("subtitle").click();
+}
+
+$("load").onclick = $("chooseFirstSubtitle").onclick = $("recoveryLocal").onclick = chooseLocalSubtitle;
+$("clearPendingCaption").onclick = () => {
+  pendingCaption = undefined;
+  drawPlayerStart();
+  $("chooseFirstSubtitle").focus();
+};
 $("subtitle").onchange = (event) => {
   loadLocal(event.target.files[0]);
   event.target.value = "";
@@ -626,7 +739,6 @@ document.ondrop = (event) => {
   document.body.classList.remove("drag");
   const file = event.dataTransfer.files[0];
   if (/\.(vtt|srt|ass|ssa)$/i.test(file?.name)) {
-    if (!movie) return message("Open a movie before dropping subtitles.");
     loadLocal(file);
   } else browse(file);
 };
@@ -680,6 +792,7 @@ async function route() {
         return;
       }
       selectMovie({ name, url }, entry);
+      $("bigplay").focus({ preventScroll: true });
       if (hosted) await updateOffline(entry, { cached });
     } else if (entry.path) {
       $("path").value = entry.path;

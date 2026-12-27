@@ -110,6 +110,7 @@ test("Pages calls the route limiter before OpenSubtitles and handles unavailable
   const log = t.mock.method(console, "info", () => {});
   const limited = await post("login", login, { "CF-Connecting-IP": "192.0.2.4" }, env);
   assert.equal(limited.status, 429);
+  assert.equal((await limited.json()).code, "rate_limited");
   assert.equal(limited.headers.get("Retry-After"), "60");
   assert.deepEqual(limits.limit.mock.calls[0].arguments, [{ key: "192.0.2.4" }]);
   assert.equal((await post("login", login, {}, {})).status, 503);
@@ -117,6 +118,22 @@ test("Pages calls the route limiter before OpenSubtitles and handles unavailable
   assert.deepEqual(log.mock.calls.map(({ arguments: [entry] }) => entry.status), [429, 503]);
   for (const { arguments: [entry] } of log.mock.calls)
     assert.deepEqual(Object.keys(entry).sort(), ["durationMs", "event", "path", "status"]);
+});
+
+test("provider quota and rejected credentials have distinct recovery codes", async (t) => {
+  const responses = [
+    Response.json({}, { status: 429, headers: { "Retry-After": "90" } }),
+    Response.json({}, { status: 401 }),
+    Response.json({}, { status: 401 }),
+  ];
+  t.mock.method(globalThis, "fetch", async () => responses.shift());
+  const input = { name: "Movie.mkv", language: "en" };
+  const quota = await post("search", input);
+  assert.equal(quota.status, 429);
+  assert.equal(quota.headers.get("Retry-After"), "90");
+  assert.equal((await quota.json()).code, "provider_quota");
+  assert.equal((await (await post("search", input)).json()).code, "invalid_key");
+  assert.equal((await (await post("search", { ...input, token: "fixture-token" })).json()).code, "auth_required");
 });
 
 test("oversized upstream JSON is discarded", async (t) => {
@@ -139,5 +156,6 @@ test("the upstream deadline is reported as a timeout", async (t) => {
   });
   const response = await post("search", { name: "Movie.mkv", language: "en" });
   assert.equal(response.status, 504);
+  assert.equal((await response.json()).code, "provider_timeout");
   assert.equal(upstream.mock.callCount(), 1);
 });

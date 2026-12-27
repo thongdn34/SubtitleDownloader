@@ -11,9 +11,11 @@ MAX_SUBTITLE = 4 * 1024 * 1024
 
 
 class Problem(Exception):
-    def __init__(self, message, status=400):
+    def __init__(self, message, status=400, *, code=None, retry_after=None):
         super().__init__(message)
         self.status = status
+        self.code = code
+        self.retry_after = retry_after
 
 
 def explicit_auth(request):
@@ -24,7 +26,7 @@ def explicit_auth(request):
 def api(endpoint, data, *, params=None, payload=None):
     key = data.get("key", "").strip()
     if not key or not re.fullmatch(r"[!-~]{1,512}", key):
-        raise Problem("Enter a valid OpenSubtitles API key.", 401)
+        raise Problem("Enter a valid OpenSubtitles API key.", 401, code="invalid_key")
     headers = {"Api-Key": key, "User-Agent": USER_AGENT, "Accept": "application/json"}
     if data.get("token"):
         headers["Authorization"] = "Bearer " + data["token"]
@@ -63,18 +65,23 @@ def api(endpoint, data, *, params=None, payload=None):
         raise Problem("Too many OpenSubtitles search redirects.", 502)
     if response.status_code in (401, 403):
         if endpoint == "login":
-            raise Problem("Check your API key, username and password.", 401)
-        raise Problem("Check your API key or sign in again under API key.", 401)
+            raise Problem("Check your API key, username and password.", 401, code="invalid_login")
+        code = "auth_required" if data.get("token") else "invalid_key"
+        raise Problem("OpenSubtitles rejected your credentials.", 401, code=code)
     if response.status_code in (406, 429):
+        retry_after = response.headers.get("Retry-After")
+        seconds = int(retry_after) if isinstance(retry_after, str) and re.fullmatch(r"[0-9]{1,5}", retry_after) else 0
         raise Problem(
-            "OpenSubtitles request or download limit reached. Try again later.", 429
+            "OpenSubtitles quota reached.", 429, code="provider_quota",
+            retry_after=seconds if 0 < seconds <= 86400 else None,
         )
     if response.status_code in (400, 404, 422) and params and "moviehash" in params:
         # An unrecognized hash can still have good title matches.
         return {"data": []}
     if response.status_code != 200:
         raise Problem(
-            f"OpenSubtitles returned HTTP {response.status_code}. Try again later.", 502
+            f"OpenSubtitles returned HTTP {response.status_code}. Try again later.", 502,
+            code="provider_unavailable",
         )
     result = response.json()
     if not isinstance(result, dict):
@@ -88,7 +95,7 @@ def authenticate(data):
         raise Problem("Enter both your username and password to sign in.")
     result = api("login", {"key": data.get("key", "")}, payload=payload)
     if not result.get("token"):
-        raise Problem("OpenSubtitles did not return a login token.", 401)
+        raise Problem("OpenSubtitles did not return a login token.", 401, code="invalid_login")
     return result["token"]
 
 

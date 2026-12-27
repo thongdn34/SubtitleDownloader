@@ -156,6 +156,7 @@ nav .icon {
   letter-spacing: -0.2px;
 }
 .hero-actions {
+  flex-wrap: wrap;
   gap: 12px;
 }
 .hero-actions button {
@@ -190,11 +191,16 @@ nav .icon {
 #fromPath .icon {
   width: 16px;
 }
+.hero-actions a,
 #fromStream {
   background: #ffffff0b;
   border: 1px solid #ffffff38;
   color: #f7f7f7;
   backdrop-filter: blur(14px);
+}
+.hero-actions a:hover {
+  color: white;
+  background: #ffffff22;
 }
 #fromStream:hover {
   background: #ffffff20;

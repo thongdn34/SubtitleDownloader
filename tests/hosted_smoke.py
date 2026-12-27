@@ -36,6 +36,7 @@ def test_built_landing_uses_same_origin_scripts(hosted):
         page.get_by_role("link", name="Open Player", exact=True).first.click()
         page.wait_for_url(origin + "/player")
         expect(page.locator("#key")).to_be_visible()
+        expect(page.get_by_role("link", name="Try a sample")).to_be_visible()
         assert not external
 
 
@@ -49,9 +50,34 @@ def test_built_pages_api_uses_separate_rate_limits(hosted):
         assert api.post("/api/login", data={}).status == 401
     limited = api.post("/api/login", data={})
     assert limited.status == 429
+    assert limited.json()["code"] == "rate_limited"
     assert limited.headers["retry-after"] == "60"
     assert api.post("/api/search", data={}).status == 401
     assert api.post("/api/download", data={}).status == 401
+
+
+def test_first_visit_plays_a_captioned_sample_before_key_setup(hosted):
+    origin, playwright = hosted
+    with playwright.chromium.launch(channel="chrome") as browser:
+        page = browser.new_page(viewport={"width": 320, "height": 850})
+        provider_calls = []
+        page.on("request", lambda request: provider_calls.append(request.url)
+                if request.url.rsplit("/", 1)[-1] in {"login", "search", "download"} else None)
+        page.goto(origin + "/")
+        page.get_by_role("link", name="Try a sample").click()
+        expect(page.locator("#movieTitle")).to_have_text("Beneath the Stars")
+        expect(page.locator("#trackSource")).to_have_text("Sample")
+        page.get_by_role("button", name="Play movie").click()
+        page.wait_for_function("() => document.querySelector('video').textTracks[0].activeCues.length > 0")
+        assert page.evaluate("document.body.scrollWidth <= innerWidth")
+        page.click("#search")
+        expect(page.locator("#keyPurpose")).to_contain_text("consumer API key")
+        with page.expect_file_chooser() as subtitle:
+            page.get_by_role("button", name="Use a local subtitle").click()
+        subtitle.value.set_files({"name": "personal.srt", "mimeType": "text/plain",
+                                  "buffer": b"1\n00:00:00,000 --> 00:00:06,000\nPersonal caption\n"})
+        expect(page.locator("#trackName")).to_have_text("personal.srt")
+        assert not provider_calls
 
 
 def test_sample_video_is_cached_on_play_and_reopens_offline(hosted):

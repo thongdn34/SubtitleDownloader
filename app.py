@@ -105,13 +105,22 @@ def protect_response(response):
 
 @app.errorhandler(Problem)
 def report(error):
-    return jsonify(error=str(error)), error.status
+    data = {"error": str(error)}
+    if error.code:
+        data["code"] = error.code
+    response = jsonify(data)
+    if error.retry_after:
+        response.headers["Retry-After"] = str(error.retry_after)
+    return response, error.status
 
 
 @app.errorhandler(requests.RequestException)
-def offline(_error):
+def offline(error):
+    if isinstance(error, requests.Timeout):
+        return jsonify(error="OpenSubtitles took too long to respond.", code="provider_timeout"), 504
     return jsonify(
-        error="Could not reach OpenSubtitles. Check your connection and retry."
+        error="Could not reach OpenSubtitles. Check your connection and retry.",
+        code="provider_unavailable",
     ), 502
 
 

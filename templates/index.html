@@ -36,6 +36,7 @@
     </header>
     <main class="wrap">
       <p id="error" role="alert" hidden></p>
+      {% set first_sample = "/player?id=857195" %}
       {% include "home.html" %}
       <div id="playerPage" {% if request.path != "/player" %}hidden{% endif %}>
         <div class="finder-heading">
@@ -112,6 +113,17 @@
           </details>
         </form>
         <input type="file" id="movies" accept=".mkv,.mp4,.avi,.mov,.wmv,.webm,.m4v" hidden>
+        <div id="playerStart" class="panel" aria-label="Start playback">
+          <p>Try a sample with captions, or load a subtitle file and choose your video.</p>
+          <div class="start-actions">
+            <a class="outlined" href="{{ first_sample }}" data-route>{{icon("play")}}Try a sample</a>
+            <button id="chooseFirstSubtitle" type="button" class="outlined">{{icon("upload")}}Load subtitle file</button>
+          </div>
+          <div id="pendingCaption" hidden>
+            <p id="pendingCaptionStatus" role="status"></p>
+            <button id="clearPendingCaption" type="button">Clear selection</button>
+          </div>
+        </div>
         <div id="availability" hidden>
           <span id="offlineStatus" role="status"></span>
           <progress id="offlineProgress" aria-label="Offline save progress" hidden></progress>
@@ -170,6 +182,17 @@
               </label>
             </div>
             <div id="resultBody">
+              <section id="subtitleRecovery" aria-labelledby="recoveryTitle" hidden>
+                <div role="alert">
+                  <h3 id="recoveryTitle"></h3>
+                  <p id="recoveryDetail"></p>
+                </div>
+                <div class="recovery-actions">
+                  <button id="recoveryKey" type="button" class="outlined" hidden>Check API key</button>
+                  <button id="retrySubtitles" type="button" class="outlined" hidden>Retry search</button>
+                  <button id="recoveryLocal" type="button" class="outlined">{{icon("upload")}}Load subtitle file</button>
+                </div>
+              </section>
               <div class="empty" id="empty" role="status">
                 <img src="/static/empty.svg" alt="" width="156" height="122">
                 <h3>No subtitles yet</h3>
@@ -220,17 +243,19 @@
           <h2 id="keyTitle">{{icon("key-round")}}OpenSubtitles API key</h2>
           <button type="button" class="close" aria-label="Close">{{icon("x")}}</button>
         </div>
-        <p>Your key stays in memory until you refresh or close this tab. {% if hosted %}Subframe’s Cloudflare Worker forwards your key and any sign-in details to OpenSubtitles when you use the service.{% else %}It’s sent to OpenSubtitles when you use the service.{% endif %}</p>
-        <label>API key<input required id="secret" type="password" placeholder="Enter your API key" autocomplete="off"></label>
-        <a href="https://www.opensubtitles.com/en/consumers" target="_blank" rel="noopener noreferrer">Get an API key {{icon("arrow-up-right")}}</a>
-        <details>
+        <p id="keyPurpose">Use an OpenSubtitles consumer API key to find and download subtitles.</p>
+        <a href="https://www.opensubtitles.com/en/consumers" target="_blank" rel="noopener noreferrer">Get a consumer API key {{icon("arrow-up-right")}}</a>
+        <label>Consumer API key<input required id="secret" type="password" placeholder="Paste your API key" autocomplete="off" maxlength="512" spellcheck="false"></label>
+        <details id="accountSettings">
           <summary>OpenSubtitles account (optional)</summary>
           <p>Sign in for your account’s download quota or if a download requires authentication.</p>
           <label>Username<input id="username" autocomplete="off"></label>
           <label>Password<input id="password" type="password" autocomplete="off"></label>
         </details>
+        <p>Your key stays in this tab until you refresh or close it. {% if hosted %}Subframe’s Cloudflare Worker{% else %}Subframe{% endif %} forwards it and any optional sign-in details to OpenSubtitles when you use its service.</p>
         <p id="keyError" role="alert" hidden></p>
         <div class="actions">
+          <button type="button" id="keyUseLocal" hidden>Use a local subtitle</button>
           <button type="button" id="clear">Clear key</button>
           <button id="apply" class="primary">Use key</button>
         </div>

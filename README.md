@@ -4,7 +4,7 @@ Subframe previews local movies with subtitles from OpenSubtitles.com in a hosted
 
 ## Browser version
 
-Open the [hosted Subframe player](https://subframe-player.pages.dev/player) and choose **Browse**, or drop a movie onto the page. Video decoding and movie hashing happen on your device. Use **Load subtitle** for a local SRT, WebVTT, ASS or SSA file. To search OpenSubtitles, enter your consumer key and optionally sign in. The Cloudflare Pages Function forwards matching information and credentials to OpenSubtitles. Subtitle downloads count against the provider’s quota.
+Open the [hosted Subframe player](https://subframe-player.pages.dev/player) and choose **Try a sample** to see included captions. To start with your own files, choose **Browse** for a video or **Load subtitle file** for an SRT, WebVTT, ASS or SSA file, then pick the matching video. Video decoding and movie hashing happen on your device. **Search subtitles** guides you through adding an OpenSubtitles consumer key when you need one. The Cloudflare Pages Function forwards matching information and credentials to OpenSubtitles. Subtitle downloads count against the provider’s quota.
 
 Visit Home or Player online once so the offline assets can finish caching. Choose **Save offline** to keep a browser copy of a browsed or dropped movie. Sample videos cache individually when you open them. Once a movie shows **Available offline**, you can reopen it in the same browser profile with its saved captions and timing. Available disk space and browser storage settings affect offline use. The browser supports the media codecs installed on your device. Pasted paths, Stremio and FFmpeg compatibility playback are available in the local edition below.
 
@@ -65,13 +65,15 @@ The theme menu remembers Dark, Light or System. The help bubble answers common q
 
 ## Find and preview a subtitle
 
-1. Click **API key** and enter your [OpenSubtitles consumer key](https://www.opensubtitles.com/en/consumers). You can also sign in with an OpenSubtitles account for its download allowance.
-2. In Windows Explorer, right-click a movie, choose **Copy as path** and paste it into Subframe. Quoted paths work. You can also browse for a file or drop one onto the page.
-3. Choose the subtitle language and press **Search subtitles**. The app searches by movie hash first, then by title if there are no usable hash results. Episode names like S02E03 are recognized. In **Search options**, set a title or season and episode for the selected video to search directly by those details. Overrides are saved with the movie in watch history.
+1. Choose **Try a sample** to practice with included captions, or open your own video. In the desktop player, you can also paste a full movie path from Windows Explorer.
+2. Use **Load subtitle** if you already have a caption file. To find one online, choose a language and press **Search subtitles**. Follow the prompt to get and paste your [OpenSubtitles consumer key](https://www.opensubtitles.com/en/consumers). You can optionally sign in to use your account’s download allowance.
+3. The app searches by movie hash first, then by title if there are no usable hash results. It recognizes episode names like S02E03. Set a title or season and episode in **Search options** to search directly by those details. Overrides are saved with the movie in watch history.
 4. Click a subtitle to play it with the movie. Each uncached selection requests a download from OpenSubtitles and can consume quota. The tab caches the last 20 downloaded tracks. Use the sort menu to reorder loaded results or **Load more** for additional pages.
 5. Toggle captions with **CC**. The timing controls move captions 0.1 seconds per click. Positive delay shows captions later. Choose **Export SRT** in the timing bar to save the adjusted captions from a local file or an OpenSubtitles download. The download icon next to a provider track still saves its original timing.
 
 **Search options** also let you search up to five languages together and include, exclude, or require hearing-impaired subtitles. Subframe remembers these preferences in the current browser profile. The first visit uses your local configuration language when available, with Vietnamese as the fallback.
+
+If a search or preview fails, the results panel shows the recovery action. Update a rejected key, wait for a rate limit or quota to clear, or retry an unavailable service. Use **Load subtitle file** in the panel to continue with a caption file you already have.
 
 Use **Load subtitle** to open an existing SRT, WebVTT, ASS or SSA file up to 4 MiB. Local preview works offline once dependencies are installed. Preview uses timed text and does not reproduce advanced ASS styling.
 
@@ -96,7 +98,7 @@ Subframe relays video through your computer and only saves a stream copy when yo
 
 ## Tests
 
-See the [support matrix and release runbook](docs/release.md) for the Windows and hosted checks and the Pages rollback procedure. The [January baseline](docs/january-baseline.md) records the reference measurements and dependency review.
+See the [support matrix and release runbook](docs/release.md) for the Windows and hosted checks and the Pages rollback procedure. The [January baseline](docs/january-baseline.md) records the reference measurements and dependency review. The [first-run pilot](docs/february-pilot.md) covers the February onboarding tasks.
 
 The test suite uses sample data and simulated OpenSubtitles responses. It does not use a real API key or download quota. Browser tests run with Playwright and installed Google Chrome. They use a temporary profile and block external browser requests.
 

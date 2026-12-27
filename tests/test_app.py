@@ -278,10 +278,29 @@ def test_local_subtitles(client):
 
 
 @pytest.mark.parametrize(
-    "status,expected", [(401, 401), (403, 401), (406, 429), (429, 429), (500, 502)]
+    "status,expected,code", [
+        (401, 401, "invalid_key"), (403, 401, "invalid_key"),
+        (406, 429, "provider_quota"), (429, 429, "provider_quota"), (500, 502, "provider_unavailable"),
+    ]
 )
-def test_service_errors(client, monkeypatch, status, expected):
-    monkeypatch.setattr(requests, "request", lambda *a, **k: response({}, status))
+def test_service_errors(client, monkeypatch, status, expected, code):
+    upstream = response({}, status)
+    upstream.headers = {"Retry-After": "90"}
+    monkeypatch.setattr(requests, "request", lambda *a, **k: upstream)
     result = post(client, "search", name="film.mp4", key="secret", language="en")
     assert result.status_code == expected
+    assert result.json["code"] == code
+    assert result.headers.get("Retry-After") == ("90" if expected == 429 else None)
     assert "secret" not in result.text
+
+
+def test_stale_account_and_provider_timeout_have_distinct_recovery(client, monkeypatch):
+    base = {"name": "film.mp4", "key": "test-key", "language": "en"}
+    http = MagicMock(side_effect=[response({}, 401), requests.Timeout()])
+    monkeypatch.setattr(requests, "request", http)
+    rejected = post(client, "search", token="fixture-token", **base)
+    assert rejected.status_code == 401
+    assert rejected.json["code"] == "auth_required"
+    timeout = post(client, "search", **base)
+    assert timeout.status_code == 504
+    assert timeout.json["code"] == "provider_timeout"

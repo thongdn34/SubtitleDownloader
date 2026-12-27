@@ -358,6 +358,93 @@ def test_export_adjusted_srt_from_a_local_caption(page):
     playwright.expect(page.locator("#delay")).to_have_text("-0.1s")
 
 
+def test_first_run_can_pick_a_subtitle_before_the_video(page):
+    provider_calls = []
+    page.on("request", lambda request: provider_calls.append(request.url)
+            if request.url.rsplit("/", 1)[-1] in {"login", "search", "download"} else None)
+    page.get_by_role("link", name="Player", exact=True).click()
+    with page.expect_file_chooser() as subtitle:
+        page.click("#chooseFirstSubtitle")
+    subtitle.value.set_files({
+        "name": "first-caption.srt", "mimeType": "text/plain",
+        "buffer": b"1\n00:00:00,000 --> 00:00:08,000\nFirst caption\n",
+    })
+    playwright.expect(page.locator("#pendingCaptionStatus")).to_contain_text("Choose a video")
+    with page.expect_file_chooser() as video:
+        page.click("#browse")
+    video.value.set_files(SAMPLE)
+    playwright.expect(page.locator("#trackName")).to_have_text("first-caption.srt")
+    playwright.expect(page.locator("#playerStart")).to_be_hidden()
+    page.get_by_role("button", name="Play movie").click()
+    page.wait_for_function("() => document.querySelector('video').textTracks[0].activeCues.length > 0")
+    assert not provider_calls
+
+
+def test_search_guides_key_setup_and_uses_manual_recovery(page):
+    failures = [
+        (401, "invalid_key", {}),
+        (429, "rate_limited", {"Retry-After": "2"}),
+        (429, "provider_quota", {}),
+        (502, "provider_unavailable", {}),
+    ]
+    searches = []
+
+    def hosted_search(route):
+        searches.append(route.request.post_data_json["key"])
+        if failures:
+            status, code, headers = failures.pop(0)
+            route.fulfill(status=status, headers=headers, json={"error": "Fixture error", "code": code})
+        else:
+            route.fulfill(json={"files": [{"id": 8, "name": "Fixture subtitle", "language": "en"}],
+                                "method": "hash", "more": False})
+
+    page.route("**/api/search", hosted_search)
+    page.set_input_files("#movies", SAMPLE)
+    playwright.expect(page.locator("#availability")).to_be_visible()
+    page.click("#search")
+    playwright.expect(page.locator("#keyPurpose")).to_contain_text("consumer API key")
+    assert not searches
+    page.fill("#secret", "fixture-wrong")
+    page.get_by_role("button", name="Use key and search").click()
+    playwright.expect(page.locator("#recoveryTitle")).to_have_text("OpenSubtitles rejected the API key")
+    page.get_by_role("button", name="Update API key").click()
+    page.fill("#secret", "fixture-corrected")
+    page.get_by_role("button", name="Use key and search").click()
+
+    playwright.expect(page.locator("#recoveryTitle")).to_have_text("Too many subtitle requests")
+    retry = page.get_by_role("button", name="Retry search")
+    playwright.expect(retry).to_be_disabled()
+    playwright.expect(retry).to_be_enabled()
+    assert searches == ["fixture-wrong", "fixture-corrected"]
+    retry.click()
+    playwright.expect(page.locator("#recoveryTitle")).to_have_text("OpenSubtitles quota reached")
+    playwright.expect(page.get_by_role("button", name="Sign in to OpenSubtitles")).to_be_visible()
+    retry.click()
+    playwright.expect(page.locator("#recoveryTitle")).to_have_text("OpenSubtitles is unavailable")
+    retry.click()
+    playwright.expect(page.locator(".result")).to_contain_text("Fixture subtitle")
+    assert searches == ["fixture-wrong"] + ["fixture-corrected"] * 4
+
+    downloads = []
+
+    def quota_on_preview(route):
+        downloads.append(route.request.post_data_json["id"])
+        route.fulfill(status=429, json={"error": "Fixture quota", "code": "provider_quota"})
+
+    page.route("**/api/download", quota_on_preview)
+    page.locator(".result").click()
+    playwright.expect(page.get_by_role("button", name="Retry preview")).to_be_visible()
+    playwright.expect(page.locator(".result")).to_be_visible()
+    assert downloads == [8]
+    with page.expect_file_chooser() as subtitle:
+        page.click("#recoveryLocal")
+    subtitle.value.set_files({"name": "fallback.srt", "mimeType": "text/plain",
+                              "buffer": b"1\n00:00:00,000 --> 00:00:08,000\nLocal fallback\n"})
+    playwright.expect(page.locator("#trackName")).to_have_text("fallback.srt")
+    playwright.expect(page.locator("#subtitleRecovery")).to_be_hidden()
+    assert downloads == [8]
+
+
 def test_subtitle_source_and_result_icons(page):
     name = "Identical.release.name." + "long." * 20 + "srt"
     files = [

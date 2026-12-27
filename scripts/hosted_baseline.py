@@ -116,11 +116,14 @@ def check_failure_messages(browser, origin, clip, results):
         measure(results, "unreadable_video_message", unreadable_video)
         load(page, clip)
         set_test_key(page)
-        for status, detail in ((429, "OpenSubtitles quota reached."), (502, "OpenSubtitles is unavailable.")):
+        cases = ((401, "invalid_key", "OpenSubtitles rejected the API key"),
+                 (429, "provider_quota", "OpenSubtitles quota reached"),
+                 (502, "provider_unavailable", "OpenSubtitles is unavailable"))
+        for status, code, title in cases:
             def provider_error():
-                page.route("**/api/search", lambda route: route.fulfill(status=status, json={"error": detail}), times=1)
+                page.route("**/api/search", lambda route: route.fulfill(status=status, json={"error": title, "code": code}), times=1)
                 page.click("#search")
-                expect(page.locator("#error")).to_contain_text(detail)
+                expect(page.locator("#recoveryTitle")).to_have_text(title)
 
             measure(results, f"search_{status}_message", provider_error)
         context.set_offline(True)
@@ -147,7 +150,8 @@ def main():
         parser.error("Pass at least one run.")
 
     expected = dict.fromkeys(("first_frame_mp4", "first_frame_webm", "search_result_ui", "offline_resume_with_caption"), args.runs)
-    expected.update(dict.fromkeys(("unreadable_video_message", "search_429_message", "search_502_message", "unsaved_offline_message"), 1))
+    expected.update(dict.fromkeys(("unreadable_video_message", "search_401_message", "search_429_message",
+                                  "search_502_message", "unsaved_offline_message"), 1))
     results = {name: {"times": [], "failures": []} for name in expected}
     with TemporaryDirectory() as folder, sync_playwright() as playwright:
         clips = make_clips(Path(folder))

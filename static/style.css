@@ -680,6 +680,41 @@ video::cue {
   scrollbar-color: var(--edge) transparent;
   flex-basis: 0;
 }
+#playerStart {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  margin-top: 16px;
+  padding: 12px 14px;
+}
+.start-actions, .recovery-actions, #pendingCaption {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#pendingCaption {
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+#clearPendingCaption, #keyUseLocal {
+  color: var(--accent);
+}
+#subtitleRecovery {
+  margin: 12px;
+  overflow-wrap: anywhere;
+}
+#subtitleRecovery [role="alert"] {
+  margin: 0 0 8px;
+}
+#subtitleRecovery h3 {
+  margin-bottom: 4px;
+}
+#subtitleRecovery p {
+  color: inherit;
+}
 .empty {
   height: 100%;
   display: flex;
