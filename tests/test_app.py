@@ -53,6 +53,31 @@ def test_shared_subtitle_search(client, monkeypatch, example):
     assert [call.kwargs["params"] for call in upstream.call_args_list] == example["requests"]
 
 
+def test_search_reuses_only_public_metadata_and_records_provider_metrics(client, monkeypatch, capsys):
+    monkeypatch.setenv("SUBFRAME_PROVIDER_METRICS", "1")
+    item = {"attributes": {"files": [{"file_id": 775}], "feature_details": {"title": "Cache test"}}}
+
+    def upstream(_method, _url, **kwargs):
+        cached = response({"data": [item] if "query" in kwargs["params"] else [], "total_pages": 1})
+        cached.headers = {"Cache-Control": "public, max-age=60"}
+        return cached
+
+    requests_made = MagicMock(side_effect=upstream)
+    monkeypatch.setattr(requests, "request", requests_made)
+    args = {"key": "release-cache-fixture", "name": "Cache.Test.mkv", "hash": "a" * 16, "language": "en"}
+    initial = post(client, "search", **args)
+    repeated = post(client, "search", **args)
+    changed = post(client, "search", **{**args, "key": "another-release-cache-fixture"})
+    assert initial.json == repeated.json == changed.json and initial.json["files"][0]["id"] == 775
+    assert requests_made.call_count == 4
+    logs = capsys.readouterr().err
+    assert "release-cache-fixture" not in logs and "Cache test" not in logs
+    entries = [json.loads(line) for line in logs.splitlines()]
+    assert [entry["providerRequests"] for entry in entries] == [2, 0, 2]
+    assert [entry["cacheHits"] for entry in entries] == [0, 2, 0]
+    assert all(entry["outcome"] == "match" and entry["providerQuotaErrors"] == 0 for entry in entries)
+
+
 @pytest.mark.parametrize("example", CASES, ids=lambda example: example["case"])
 def test_subtitle_matching_benchmark(client, example):
     result = replay_desktop(client, example)

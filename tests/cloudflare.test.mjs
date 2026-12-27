@@ -3,6 +3,7 @@ import test from "node:test";
 import worker from "../cloudflare/worker.mjs";
 import limiter from "../cloudflare/rate-limiter.mjs";
 import { adjustedCues, formatTimecode, parseSubtitle, parseTimecode, toSrt, validSyncPoints } from "../static/subtitles.js";
+import { describeSubtitleFailure } from "../static/subtitle-recovery.js";
 import searchCases from "./fixtures/subtitle-search.json" with { type: "json" };
 import { cases, replayHosted } from "../scripts/subtitle_benchmark.mjs";
 
@@ -157,8 +158,13 @@ test("Pages calls the route limiter before OpenSubtitles and handles unavailable
   assert.equal((await post("login", login, {}, {})).status, 503);
   assert.equal(upstream.mock.callCount(), 0);
   assert.deepEqual(log.mock.calls.map(({ arguments: [entry] }) => entry.status), [429, 503]);
-  for (const { arguments: [entry] } of log.mock.calls)
-    assert.deepEqual(Object.keys(entry).sort(), ["durationMs", "event", "path", "status"]);
+  assert.deepEqual(log.mock.calls.map(({ arguments: [entry] }) => entry.outcome), ["rate_limited", "service_unavailable"]);
+  for (const { arguments: [entry] } of log.mock.calls) {
+    assert.equal(entry.providerRequests, 0);
+    assert.equal(entry.providerQuotaErrors, 0);
+    assert.deepEqual(entry.providerLatencyBuckets, {});
+    assert.doesNotMatch(JSON.stringify(entry), /fixture-user|fixture-password|192\.0\.2\.4/);
+  }
 });
 
 test("provider quota and rejected credentials have distinct recovery codes", async (t) => {
@@ -199,4 +205,99 @@ test("the upstream deadline is reported as a timeout", async (t) => {
   assert.equal(response.status, 504);
   assert.equal((await response.json()).code, "provider_timeout");
   assert.equal(upstream.mock.callCount(), 1);
+});
+
+const publicMetadata = { "Cache-Control": "public, max-age=120" };
+
+test("cache reuses permitted hash and title metadata while reranking releases and isolating authorization", async (t) => {
+  let now = 1800000000000;
+  t.mock.method(Date, "now", () => now);
+  const log = t.mock.method(console, "info", () => {});
+  const upstream = t.mock.method(globalThis, "fetch", async (url, init) => {
+    now += 71;
+    assert.equal(init.cache, "no-store");
+    const data = url.searchParams.has("moviehash") ? [] : ["1080p", "720p"].map((tag, index) => ({
+      attributes: {
+        files: [{ file_id: index + 10, file_name: `Cache.Film.${tag}.srt`, link: "https://signed.example/file" }],
+        token: "discarded-token",
+      },
+    }));
+    return Response.json({ data, total_pages: 2 }, { headers: publicMetadata });
+  });
+  const input = { key: "private-fixture-key", name: "Cache.Film.1080p.mkv", hash: "ff00000000000012", language: "en" };
+  const first = await (await post("search", input)).json();
+  const second = await (await post("search", { ...input, name: "Cache.Film.720p.mkv" })).json();
+  assert.deepEqual([first.files[0].id, second.files[0].id], [10, 11]);
+  assert.equal(first.more, true);
+  assert.equal(second.more, true);
+  assert.equal(upstream.mock.callCount(), 2);
+  await post("search", { ...input, key: "different-key" });
+  await post("search", { ...input, token: "first-account" });
+  await post("search", { ...input, token: "second-account" });
+  await post("search", { ...input, token: "first-account", apiHost: "vip-api.opensubtitles.com" });
+  await post("search", { ...input, page: 2 });
+  await post("search", { ...input, language: "vi" });
+  assert.equal(upstream.mock.callCount(), 13);
+  now += 60000;
+  await post("search", input);
+  assert.equal(upstream.mock.callCount(), 15);
+  const [cold, warm] = log.mock.calls.map(({ arguments: [entry] }) => entry);
+  assert.deepEqual(cold, {
+    event: "subtitle_api", path: "/api/search", status: 200, outcome: "match",
+    durationBucket: "le_250ms", providerRequests: 2, cacheHits: 0,
+    providerQuotaErrors: 0, providerLatencyBuckets: { le_100ms: 2 },
+  });
+  assert.equal(warm.outcome, "match");
+  assert.equal(warm.providerRequests, 0);
+  assert.equal(warm.cacheHits, 2);
+  assert.doesNotMatch(JSON.stringify(log.mock.calls), /fixture-key|Cache.Film|first-account|ff00000000000012|signed.example/);
+  assert.doesNotMatch(JSON.stringify(second), /discarded-token|signed.example/);
+});
+
+test("cache skips prohibited or stale metadata, provider errors and signed file transfers", async (t) => {
+  let now = 1800000000000;
+  t.mock.method(Date, "now", () => now);
+  const log = t.mock.method(console, "info", () => {});
+  const upstream = t.mock.method(globalThis, "fetch", async () => { throw Error("Unexpected provider call"); });
+  const inputs = [
+    [200, { data: [] }, {}],
+    [200, { data: [] }, { "Cache-Control": "public, no-store, max-age=120" }],
+    [200, { data: [] }, { "Cache-Control": "public, private, max-age=120" }],
+    [200, { data: [] }, { ...publicMetadata, Age: "120" }],
+    [200, { data: [] }, { ...publicMetadata, Vary: "Cookie" }],
+    [200, { data: [], error: "fixture" }, publicMetadata],
+    [404, { data: [] }, publicMetadata],
+    [429, {}, { ...publicMetadata, "Retry-After": new Date(now + 91000).toUTCString() }],
+    [503, {}, { ...publicMetadata, "Retry-After": "15" }],
+  ];
+  for (const [index, [status, body, headers]] of inputs.entries()) {
+    upstream.mock.mockImplementation(async () => Response.json(body, { status, headers }));
+    const input = { name: `Policy Fixture ${index}.mkv`, language: "en" };
+    const calls = upstream.mock.callCount();
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const result = await post("search", input);
+      assert.equal(result.status, status === 404 || status === 503 ? 502 : status);
+      if (status === 429) assert.equal(result.headers.get("Retry-After"), "91");
+      if (status === 503) assert.equal(result.headers.get("Retry-After"), "15");
+    }
+    assert.equal(upstream.mock.callCount() - calls, 2);
+  }
+  upstream.mock.mockImplementation(async url => url.pathname.endsWith("/download")
+    ? Response.json({ link: "https://www.opensubtitles.com/file.srt?sig=secret" }, { headers: publicMetadata })
+    : new Response("fixture", { headers: publicMetadata }));
+  for (let i = 0; i < 2; i++) assert.equal(await (await post("download", { id: 123 })).text(), "fixture");
+  assert.equal(upstream.mock.callCount(), inputs.length * 2 + 4);
+  const entries = log.mock.calls.map(({ arguments: [entry] }) => entry);
+  assert.equal(entries.filter(entry => entry.providerQuotaErrors === 1).length, 2);
+  assert.ok(entries.every(entry => entry.cacheHits === 0));
+  assert.doesNotMatch(JSON.stringify(entries), /Policy Fixture|sig=secret/);
+});
+
+test("retry guidance distinguishes provider delay, quota reset and service limits", () => {
+  const quota = describeSubtitleFailure({ status: 429, code: "provider_quota" });
+  assert.match(quota.detail, /allowance.*resets/);
+  const limited = describeSubtitleFailure({ status: 429, code: "rate_limited", retryAfter: 2 });
+  assert.match(limited.detail, /2 seconds/);
+  const unavailable = describeSubtitleFailure({ status: 502, code: "provider_unavailable", retryAfter: 91 });
+  assert.match(unavailable.detail, /about 2 minutes/);
 });

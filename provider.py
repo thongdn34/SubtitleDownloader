@@ -7,14 +7,15 @@ from pathlib import Path
 import pysubs2
 from charset_normalizer import from_bytes
 
-from opensubtitles import MAX_SUBTITLE, Problem, api, authenticate, fetch_subtitle
+from opensubtitles import MAX_SUBTITLE, Problem, ProviderMetrics, api, fetch_subtitle, login_session
 from subtitle_matching import ambiguous_title, ranked_files, title_params
 
 LANGUAGES = json.loads(Path(__file__).with_name("languages.json").read_text(encoding="utf-8"))
 
 
 def login(data):
-    return {"token": authenticate(data)}
+    with ProviderMetrics("login") as metrics:
+        return login_session(data, metrics=metrics)
 
 
 def match_params(match):
@@ -35,6 +36,23 @@ def match_params(match):
 
 
 def search(data, name, movie_hash):
+    with ProviderMetrics("search") as metrics:
+        result = search_results(data, name, movie_hash, metrics)
+        metrics.outcome = "needs_title" if result.get("needsTitle") else "match" if result["files"] else "no_match"
+        return result
+
+
+def search_page(data, params, details, release, page, method, metrics):
+    result = api("subtitles", data, params=dict(sorted(params.items())), metrics=metrics, cache_search=True)
+    pages = result.get("total_pages")
+    return {
+        "files": ranked_files(result.get("data"), details, release),
+        "method": method,
+        "more": type(pages) is int and page < pages,
+    }
+
+
+def search_results(data, name, movie_hash, metrics):
     page = data.get("page", 1)
     if type(page) is not int or not 1 <= page <= 10000:
         raise Problem("Invalid page.")
@@ -62,37 +80,24 @@ def search(data, name, movie_hash):
     if page > 1:
         params["page"] = page
     if movie_hash and not override and data.get("method") != "title":
-        result = api(
-            "subtitles",
-            data,
-            params=dict(sorted({**params, "moviehash": movie_hash}.items())),
-        )
-        files = ranked_files(result.get("data"), details, release)
-        if files or page > 1:
-            return {
-                "files": files,
-                "method": "hash",
-                "more": page < result.get("total_pages", 1),
-            }
+        result = search_page(data, {**params, "moviehash": movie_hash}, details, release, page, "hash", metrics)
+        if result["files"] or page > 1:
+            return result
     if not details["query"]:
         return {"files": [], "method": "title", "more": False, "needsTitle": True}
     # Keep the broader provider search so alternate catalog years remain available.
     params.update({key: value for key, value in details.items() if key != "year"})
     params["query"] = params["query"].lower()
-    result = api("subtitles", data, params=dict(sorted(params.items())))
-    return {
-        "files": ranked_files(result.get("data"), details, release),
-        "method": "title",
-        "more": page < result.get("total_pages", 1),
-    }
+    return search_page(data, params, details, release, page, "title", metrics)
 
 
 def download(data):
-    file_id = data.get("id")
-    if type(file_id) is not int or file_id <= 0:
-        raise Problem("Invalid subtitle file.")
-    result = api("download", data, payload={"file_id": file_id, "sub_format": "srt"})
-    return parse_subtitle(fetch_subtitle(result.get("link")))
+    with ProviderMetrics("download") as metrics:
+        file_id = data.get("id")
+        if type(file_id) is not int or file_id <= 0:
+            raise Problem("Invalid subtitle file.")
+        result = api("download", data, payload={"file_id": file_id, "sub_format": "srt"}, metrics=metrics)
+        return parse_subtitle(fetch_subtitle(result.get("link"), metrics=metrics))
 
 
 def parse_subtitle(raw):

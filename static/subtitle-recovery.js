@@ -15,22 +15,22 @@ const recovery = {
   },
   provider_quota: {
     title: "OpenSubtitles quota reached",
-    detail: "Try again when your allowance resets. You can load a subtitle file while you wait.",
+    detail: "Check your OpenSubtitles allowance and retry after it resets, or load a subtitle file.",
     retry: true,
   },
   rate_limited: {
     title: "Too many subtitle requests",
-    detail: "Wait before trying again, or load a subtitle file.",
+    detail: "Pause subtitle requests for a minute before retrying, or load a subtitle file.",
     retry: true,
   },
   provider_unavailable: {
     title: "OpenSubtitles is unavailable",
-    detail: "Try again in a moment, or load a subtitle file to keep watching.",
+    detail: "Wait a moment and retry manually, or load a subtitle file to keep watching.",
     retry: true,
   },
   provider_timeout: {
     title: "OpenSubtitles took too long to respond",
-    detail: "Try again in a moment, or load a subtitle file to keep watching.",
+    detail: "Check your connection and retry, or load a subtitle file to keep watching.",
     retry: true,
   },
   service_unavailable: {
@@ -52,11 +52,12 @@ export function describeSubtitleFailure(error) {
   const state = Object.hasOwn(recovery, code) ? recovery[code] : null;
   if (!state) return { title: "Could not get subtitles", detail: error.message };
   let detail = state.detail;
-  if (state.retry && error.retryAfter) {
-    const seconds = error.retryAfter;
-    const [count, unit] = seconds < 60 ? [seconds, "second"] : seconds < 3600
-      ? [Math.ceil(seconds / 60), "minute"] : [Math.ceil(seconds / 3600), "hour"];
-    detail = "Try again in " + count + " " + unit + (count === 1 ? "" : "s") + ", or load a subtitle file.";
+  const seconds = error.retryAfter;
+  if (state.retry && Number.isInteger(seconds) && seconds > 0 && seconds <= 86400) {
+    const duration = seconds < 60 ? `${seconds} second${seconds === 1 ? "" : "s"}`
+      : seconds < 3600 ? `about ${Math.ceil(seconds / 60)} minute${seconds === 60 ? "" : "s"}`
+      : `about ${Math.ceil(seconds / 3600)} hour${seconds === 3600 ? "" : "s"}`;
+    detail = `Wait ${duration} before retrying, or load a subtitle file.`;
   }
   return { ...state, code, detail };
 }
