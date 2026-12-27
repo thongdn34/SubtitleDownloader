@@ -1,5 +1,6 @@
 import { $, hosted, playbackInfo, setIcon, setMovie, setSubtitle } from "./player.js";
 import { toggleMenu } from "./landing.js";
+import { initEmbeddedSubtitles } from "./embedded-subtitles.js";
 import { languageLabel, putMatch, readMatch, searchOptions } from "./search-options.js";
 import { describeSubtitleFailure } from "./subtitle-recovery.js";
 import { browserFileBytes, matchingBackupTrack } from "./library-backup.js";
@@ -34,6 +35,7 @@ let selection = 0;
 let streaming = false;
 const cache = new Map();
 const downloading = new Map();
+const showEmbeddedSubtitles = initEmbeddedSubtitles(post, useEmbeddedTrack);
 
 function cacheSubtitle(fileId, data) {
   cache.set(fileId, data);
@@ -270,6 +272,7 @@ function clearMovie() {
   generation++;
   pendingOpen = movie = null;
   relinking = undefined;
+  showEmbeddedSubtitles(null);
   drawPlayerStart();
   drawBackupTrack();
   putMatch(null);
@@ -300,6 +303,7 @@ function selectMovie(data, entry) {
   movie = data;
   movie.entry = entry;
   relinking = undefined;
+  showEmbeddedSubtitles(movie);
   drawPlayerStart();
   drawBackupTrack();
   putMatch(entry);
@@ -760,6 +764,20 @@ async function loadCaption(caption, id) {
   const savedTrack = await matchingBackupTrack(movie.entry, caption);
   if (id !== selection) return;
   applyCaption(caption, savedTrack);
+}
+
+async function useEmbeddedTrack(track, name) {
+  const id = ++selection;
+  clearSubtitleRecovery();
+  message();
+  try {
+    const data = await post("embedded/extract", { movie: movie.movie, track });
+    if (id !== selection) return;
+    await loadCaption({ data, name, source: "Embedded" }, id);
+    if (results.length) render();
+  } catch (error) {
+    if (id === selection) throw error;
+  }
 }
 
 async function loadLocal(file) {

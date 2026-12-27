@@ -91,6 +91,8 @@ If a search or preview fails, the results panel shows the recovery action. Updat
 
 Use **Load subtitle** to open an existing SRT, WebVTT, ASS or SSA file up to 4 MiB. Local preview works offline once dependencies are installed. Preview uses timed text and does not reproduce advanced ASS styling.
 
+In the desktop player, paste the full path to a local MKV or MP4. Open **Embedded subtitles**, choose a text track and select **Use track**. You can adjust its timing and use **Export SRT** just as you would with a subtitle file. Image tracks such as PGS and VobSub appear as unavailable. For the portable Windows build, place FFmpeg beside the launcher. [Embedded playback notes](docs/october-embedded-subtitles.md)
+
 ### Correct subtitle drift
 
 1. Open **Two-point sync** after loading a subtitle. The first and last original subtitle times are filled in. Change them if you want to use two different lines far apart.

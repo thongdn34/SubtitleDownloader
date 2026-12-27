@@ -25,6 +25,7 @@ from flask import (
 )
 from waitress import serve
 
+import embedded_subtitles
 import provider
 from offline import DEFAULT_QUOTA, GIB, OfflineSaves, valid_key
 from provider import Problem
@@ -334,6 +335,27 @@ def ffmpeg_executable():
         return get_ffmpeg_exe()
     except RuntimeError:
         raise Problem("Could not find FFmpeg. Check the local installation.", 503) from None
+
+
+@app.post("/api/embedded/<action>")
+def embedded_track(action):
+    if action not in {"tracks", "extract"}:
+        abort(404)
+    data = body()
+    path, _ = movie(data.get("movie"))
+    index = data.get("track")
+    if action == "extract" and (type(index) is not int or index < 0):
+        raise Problem("Choose an embedded subtitle track.")
+    source = embedded_subtitles.local_input(path)
+    if not ffmpeg_slots.acquire(blocking=False):
+        raise Problem("FFmpeg is busy. Try again or close another player.", 503)
+    try:
+        executable = ffmpeg_executable()
+        if action == "extract":
+            return embedded_subtitles.extract_track(executable, source, index)
+        return {"tracks": embedded_subtitles.list_tracks(executable, source)}
+    finally:
+        ffmpeg_slots.release()
 
 
 @app.get("/duration/<identifier>")

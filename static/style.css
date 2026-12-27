@@ -624,6 +624,33 @@ video[data-caption-contrast="high"]::cue {
 #load .icon {
   width: 16px;
 }
+#embeddedSubtitles {
+  border-top: 1px solid var(--line);
+  padding: 12px 21px;
+  color: var(--muted);
+  font-size: 13px;
+}
+#embeddedSubtitles > summary {
+  width: fit-content;
+}
+#embeddedSubtitles > :is(p, div, button) {
+  margin-top: 10px;
+}
+#embeddedControls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#embeddedControls .field {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+#embeddedTrack {
+  flex: 1;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
 #sync {
   justify-content: flex-start;
   flex-wrap: wrap;
@@ -1200,6 +1227,7 @@ ol {
   .field input,
   dialog input,
   .player-settings input,
+  .library-filters input,
   select {
     font-size: 16px;
   }

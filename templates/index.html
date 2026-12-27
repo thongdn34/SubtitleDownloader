@@ -160,6 +160,7 @@
               <button id="load">{{icon("upload")}}Load subtitle</button>
               <input type="file" id="subtitle" accept=".srt,.vtt,.ass,.ssa" hidden>
             </div>
+            {% if not hosted %}{% include "embedded-subtitles.html" %}{% endif %}
             <div id="sync" class="bar" hidden>
               <span>Subtitle delay</span>
               <button id="earlier" aria-label="Show earlier">{{icon("minus")}}</button><output id="delay">0.0s</output>

@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import subprocess
 from pathlib import Path
 from threading import Thread
 
@@ -12,6 +13,7 @@ from werkzeug.serving import make_server
 
 import app
 import stremio
+from imageio_ffmpeg import get_ffmpeg_exe
 
 playwright = pytest.importorskip("playwright.sync_api")
 SAMPLE = Path(app.app.static_folder) / "samples" / "1851190.mp4"
@@ -543,6 +545,34 @@ def test_two_point_sync_uses_the_movie_clock_in_compatibility_mode(page):
     exported = download.value.path().read_text(encoding="utf-8")
     assert "00:00:02,000 --> 00:00:03,200\nEarly line" in exported
     assert "00:00:14,000 --> 00:00:15,200\nLate line" in exported
+
+
+@pytest.mark.parametrize(("suffix", "codec"), [("mkv", "srt"), ("mp4", "mov_text")])
+def test_embedded_text_tracks_can_be_selected_and_exported(page, tmp_path, suffix, codec):
+    subtitles = tmp_path / "embedded.srt"
+    subtitles.write_text("1\n00:00:00,250 --> 00:00:01,200\nEmbedded fixture\n", encoding="utf-8")
+    movie = tmp_path / f"Embedded sample.{suffix}"
+    subprocess.run([
+        get_ffmpeg_exe(), "-nostdin", "-hide_banner", "-loglevel", "error",
+        "-f", "lavfi", "-i", "color=c=black:s=128x72:r=12:d=2", "-i", str(subtitles),
+        "-map", "0:v", "-map", "1:s", "-c:v", "libx264", "-c:s", codec,
+        "-metadata:s:s:0", "language=eng", str(movie),
+    ], check=True, timeout=20)
+    page.get_by_role("link", name="Player", exact=True).click()
+    page.fill("#path", str(movie))
+    page.press("#path", "Tab")
+    page.locator("#embeddedSubtitles summary").click()
+    choice = page.locator("#embeddedTrack")
+    playwright.expect(choice.locator("option")).to_have_count(2)
+    choice.select_option("1")
+    page.get_by_role("button", name="Use track").click()
+    playwright.expect(page.locator("#trackSource")).to_have_text("Embedded")
+    page.click("#later")
+    with page.expect_download() as download:
+        page.get_by_role("button", name="Export adjusted SRT").click()
+    assert download.value.path().read_text(encoding="utf-8") == (
+        "1\n00:00:00,350 --> 00:00:01,300\nEmbedded fixture\n"
+    )
 
 
 def test_playback_shortcuts_and_caption_appearance(page):
