@@ -15,6 +15,16 @@
     "requests": [{"languages": "en", "query": "a movie"}]
   },
   {
+    "case": "numbered titles remain searchable",
+    "input": {"name": "Movie.43.2013.mkv", "language": "en"},
+    "requests": [{"languages": "en", "query": "movie 43"}]
+  },
+  {
+    "case": "a camera-generated filename does not cause a title lookup",
+    "input": {"name": "VID_20250426_190012.MP4", "language": "en"},
+    "requests": []
+  },
+  {
     "case": "literal title skips hash matching and keeps title punctuation and numbers",
     "input": {"name": "Unknown.mp4", "hash": "1234567890abcdef", "languages": ["fr", "en", "fr"], "hearingImpaired": "only", "match": {"title": " Blade Runner: 2049 "}},
     "requests": [{"languages": "en,fr", "query": "blade runner: 2049", "hearing_impaired": "only"}]

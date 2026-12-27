@@ -4,6 +4,7 @@ import worker from "../cloudflare/worker.mjs";
 import limiter from "../cloudflare/rate-limiter.mjs";
 import { parseSubtitle, toSrt } from "../static/subtitles.js";
 import searchCases from "./fixtures/subtitle-search.json" with { type: "json" };
+import { cases, replayHosted } from "../scripts/subtitle_benchmark.mjs";
 
 const origin = "https://subframe.example";
 const allowAll = { SUBTITLE_LIMITER: { fetch: async () => new Response(null, { status: 204 }) } };
@@ -44,6 +45,18 @@ for (const example of searchCases) {
     assert.equal(result.status, example.status ?? 200);
     assert.deepEqual(upstream.mock.calls.map(({ arguments: [url] }) => Object.fromEntries(url.searchParams)),
       example.requests.map(params => Object.fromEntries(new URLSearchParams(params))));
+  });
+}
+
+for (const example of cases) {
+  test("matching benchmark: " + example.case, async () => {
+    const result = await replayHosted(worker, example);
+    assert.equal(result.status, 200);
+    assert.deepEqual(result.requests, example.requests.map(params => Object.fromEntries(new URLSearchParams(params))));
+    assert.deepEqual(result.order, example.order);
+    assert.equal(result.needsTitle, example.needsTitle ?? false);
+    for (const [id, reasons] of Object.entries(example.reasons ?? {}))
+      assert.deepEqual(result.reasons[id], reasons);
   });
 }
 

@@ -71,11 +71,13 @@ The theme menu remembers Dark, Light or System. The help bubble answers common q
 
 1. Choose **Try a sample** to practice with included captions, or open your own video. In the desktop player, you can also paste a full movie path from Windows Explorer.
 2. Use **Load subtitle** if you already have a caption file. To find one online, choose a language and press **Search subtitles**. Follow the prompt to get and paste your [OpenSubtitles consumer key](https://www.opensubtitles.com/en/consumers). You can optionally sign in to use your account’s download allowance.
-3. The app searches by movie hash first, then by title if there are no usable hash results. It recognizes episode names like S02E03. Set a title or season and episode in **Search options** to search directly by those details. Overrides are saved with the movie in watch history.
+3. The app searches by movie hash first, then by title if there are no usable hash results. It recognizes forms such as `S02E03`, `0x03` and `Special 03`, with specials in season 0. If the filename is too generic to infer a title, enter one in **Search options**. You can also override the season and episode. Overrides are saved with the movie in watch history.
 4. Click a subtitle to play it with the movie. Each uncached selection requests a download from OpenSubtitles and can consume quota. The tab caches the last 20 downloaded tracks. Use the sort menu to reorder loaded results or **Load more** for additional pages.
 5. Toggle captions with **CC**. The timing controls move captions 0.1 seconds per click. Positive delay shows captions later. Choose **Export SRT** in the timing bar to save the adjusted captions from a local file or an OpenSubtitles download. The download icon next to a provider track still saves its original timing.
 
 **Search options** also let you search up to five languages together and include, exclude, or require hearing-impaired subtitles. Subframe remembers these preferences in the current browser profile. The first visit uses your local configuration language when available, with Vietnamese as the fallback.
+
+**Best match** favors the same video hash, then uses the title, release year, episode and release filename to rank the loaded results. The details under each subtitle show the evidence it matched and flag a different year or episode. Release year helps distinguish remakes while keeping alternate years available. [Matching benchmark](docs/april-matching-benchmark.md)
 
 If a search or preview fails, the results panel shows the recovery action. Update a rejected key, wait for a rate limit or quota to clear, or retry an unavailable service. Use **Load subtitle file** in the panel to continue with a caption file you already have.
 
@@ -104,7 +106,7 @@ The portable beta needs a separate FFmpeg executable for compatibility playback.
 
 ## Tests
 
-See the [support matrix and release runbook](docs/release.md) for the Windows and hosted checks and the Pages rollback procedure. The [January baseline](docs/january-baseline.md) records the reference measurements and dependency review. The [first-run pilot](docs/february-pilot.md) covers the February onboarding tasks.
+See the [support matrix and release runbook](docs/release.md) for the Windows and hosted checks and the Pages rollback procedure. The [January baseline](docs/january-baseline.md) records the reference measurements and dependency review. The [first-run pilot](docs/february-pilot.md) covers the February onboarding tasks. The [April benchmark](docs/april-matching-benchmark.md) compares subtitle matching in the desktop and hosted players.
 
 The test suite uses sample data and simulated OpenSubtitles responses. It does not use a real API key or download quota. Browser tests run with Playwright and installed Google Chrome. They use a temporary profile and block external browser requests.
 

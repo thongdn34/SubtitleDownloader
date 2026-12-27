@@ -495,6 +495,16 @@ $("searchOptions").addEventListener("settingschange", ({ detail }) => {
 });
 $("sort").onchange = render;
 
+const matchReasonLabels = new Map([
+  ["hash", "Hash match"],
+  ["episode", "Season and episode match"],
+  ["title", "Title match"],
+  ["year", "Release year match"],
+  ["release", "Release filename match"],
+  ["different_episode", "Different season or episode"],
+  ["different_year", "Different release year"],
+]);
+
 function render() {
   if (!results.length) return;
   const caption = playbackInfo().caption;
@@ -504,6 +514,8 @@ function render() {
     if (matches.length === 1) activeId = matches[0].id;
   }
   const order = [...results];
+  if ($("sort").value === "match")
+    order.sort((a, b) => (b.matchScore ?? 0) - (a.matchScore ?? 0));
   if ($("sort").value === "downloads")
     order.sort((a, b) => b.downloads - a.downloads);
   if ($("sort").value === "date")
@@ -527,13 +539,15 @@ function render() {
     row.innerHTML =
       '<div><strong></strong><small><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#download"></use></svg></small></div><svg class="icon" aria-hidden="true"><use></use></svg>';
     row.querySelector("strong").textContent = file.name;
+    const reasons = file.matchReasons?.map(reason => matchReasonLabels.get(reason)) ??
+      (file.match ? ["Hash match"] : []);
     row
       .querySelector("small")
       .append(
         [
           Number(file.downloads).toLocaleString(),
           languageLabel(file.language),
-          file.match && "Hash match",
+          ...reasons,
           file.trusted && "Trusted",
           file.hi && "HI",
           file.uploader,
@@ -607,9 +621,22 @@ async function search(more = false) {
     });
     if (id !== requestId) return;
     query = { page, method: data.method, more: data.more };
-    const seen = new Set(results.map((item) => item.id));
-    results.push(...data.files.filter((item) => !seen.has(item.id)));
-    if (!results.length)
+    const byId = new Map(results.map(item => [item.id, item]));
+    for (const file of data.files) {
+      const previous = byId.get(file.id);
+      if (!previous || (file.matchScore ?? 0) > (previous.matchScore ?? 0))
+        byId.set(file.id, file);
+    }
+    results = [...byId.values()];
+    if (data.needsTitle) {
+      empty(
+        "Add a title to search",
+        streaming
+          ? "Enter the movie or series title in the stream title field."
+          : "Enter the movie or series title in Search options.",
+      );
+      if (!streaming) $("searchOptions").open = true;
+    } else if (!results.length)
       empty(
         "No matches found",
         "Try another language or edit the title in Search options.",

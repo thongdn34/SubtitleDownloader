@@ -10,7 +10,8 @@ from pathlib import PureWindowsPath
 import requests
 from flask import Response
 
-from provider import Problem, title_params
+from opensubtitles import Problem
+from subtitle_matching import title_params
 
 ORIGIN = "http://127.0.0.1:11470"
 LINK = re.compile(
@@ -75,9 +76,13 @@ def suggested_title(name):
     if not name:
         return ""
     params = title_params(name)
-    title = re.sub(r"\s+BR$", "", params["query"], flags=re.IGNORECASE)
+    title = params["query"]
+    if not title:
+        return ""
     if "season_number" in params:
         title += f" S{params['season_number']:02d}E{params['episode_number']:02d}"
+    elif "year" in params:
+        title += f" ({params['year']})"
     return title
 
 

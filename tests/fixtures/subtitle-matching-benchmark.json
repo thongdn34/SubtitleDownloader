@@ -1,0 +1,181 @@
+[
+  {
+    "case": "1984 remake candidate competes with newer releases",
+    "input": {"name": "Dune.1984.1080p.mkv", "language": "en", "hash": "1234567890abcdef"},
+    "requests": [{"languages": "en", "moviehash": "1234567890abcdef"}, {"languages": "en", "query": "dune"}],
+    "titleRows": [
+      {"files": [{"file_id": 11}], "feature_details": {"title": "Dune", "year": 2021}, "trusted": true, "download_count": 20000},
+      {"files": [{"file_id": 12}], "feature_details": {"title": "Dune", "year": 2000}, "trusted": true, "download_count": 1200},
+      {"files": [{"file_id": 13}], "feature_details": {"title": "Dune", "year": 2021}, "download_count": 1200},
+      {"files": [{"file_id": 14}], "feature_details": {"title": "Dune", "year": "1984"}, "release": "Dune.1984.1080p", "download_count": 5},
+      {"files": [{"file_id": 15}], "feature_details": {"title": "Dune", "year": null}}
+    ],
+    "relevant": [14],
+    "order": [14, 15, 11, 12, 13],
+    "reasons": {"14": ["title", "year", "release"], "11": ["title", "different_year"], "15": ["title"]}
+  },
+  {
+    "case": "2021 remake candidate competes with older releases",
+    "input": {"name": "Dune (2021).mp4", "language": "en"},
+    "requests": [{"languages": "en", "query": "dune"}],
+    "titleRows": [
+      {"files": [{"file_id": 21}], "feature_details": {"title": "Dune", "year": 1984}, "trusted": true},
+      {"files": [{"file_id": 22}], "feature_details": {"title": "Dune", "year": 2000}, "trusted": true},
+      {"files": [{"file_id": 23}], "release": "Dune.1984.720p", "download_count": 1900},
+      {"files": [{"file_id": 24}], "release": "Dune.2021.2160p", "feature_details": null},
+      {"files": [{"file_id": 25}], "release": "Dune.720p", "download_count": 10}
+    ],
+    "relevant": [24],
+    "order": [24, 25, 21, 22, 23],
+    "reasons": {"24": ["title", "year"], "23": ["title", "different_year"]}
+  },
+  {
+    "case": "Preserve a title's own number before the release year",
+    "input": {"name": "Blade.Runner.2049.2017.IMAX.BluRay.mkv", "language": "en"},
+    "requests": [{"languages": "en", "query": "blade runner 2049"}],
+    "titleRows": [
+      {"files": [{"file_id": 31}], "feature_details": {"title": "Blade Runner", "year": 1982}, "trusted": true},
+      {"files": [{"file_id": 32}], "feature_details": {"title": "Blade Runner 2049", "year": 2017}}
+    ],
+    "relevant": [32],
+    "order": [32, 31],
+    "reasons": {"32": ["title", "year"], "31": ["different_year"]}
+  },
+  {
+    "case": "A bracketed upload group and release tags leave the title and year",
+    "input": {"name": "[Group] North Star (2022) [1080p].mkv", "language": "en"},
+    "requests": [{"languages": "en", "query": "north star"}],
+    "titleRows": [
+      {"files": [{"file_id": 41}], "feature_details": {"title": "North Star", "year": 1996}, "download_count": 2200},
+      {"files": [{"file_id": 42}], "feature_details": {"title": "North Star", "year": 2022}}
+    ],
+    "relevant": [42],
+    "order": [42, 41],
+    "reasons": {"42": ["title", "year"]}
+  },
+  {
+    "case": "Season zero matches the special rather than the regular episode",
+    "input": {"name": "Night.Sky.S00.E002.1080p.mkv", "language": "en"},
+    "requests": [{"languages": "en", "query": "night sky", "season_number": 0, "episode_number": 2}],
+    "titleRows": [
+      {"files": [{"file_id": 51}], "feature_details": {"parent_title": "Night Sky", "season_number": 1, "episode_number": 2}, "trusted": true},
+      {"files": [{"file_id": 52}], "feature_details": {"parent_title": "Night Sky", "season_number": 0, "episode_number": 1}, "trusted": true},
+      {"files": [{"file_id": 53}], "release": "Night.Sky.S00E03.1080p", "download_count": 3100},
+      {"files": [{"file_id": 54}], "feature_details": {"parent_title": "Night Sky", "season_number": "0", "episode_number": "2", "year": 2024}},
+      {"files": [{"file_id": 55}], "feature_details": {"parent_title": "Night Sky", "season_number": 0, "episode_number": null}, "trusted": true}
+    ],
+    "relevant": [54],
+    "order": [54, 55, 51, 52, 53],
+    "reasons": {"54": ["episode", "title"], "51": ["title", "different_episode"], "55": ["title"]}
+  },
+  {
+    "case": "Textual special marker resolves to season zero",
+    "input": {"name": "North.Star.Special.03.720p.mkv", "language": "en"},
+    "requests": [{"languages": "en", "query": "north star", "season_number": 0, "episode_number": 3}],
+    "titleRows": [
+      {"files": [{"file_id": 61}], "release": "North.Star.S02E03", "trusted": true},
+      {"files": [{"file_id": 62}], "release": "North.Star.0x03"}
+    ],
+    "relevant": [62],
+    "order": [62, 61],
+    "reasons": {"62": ["episode", "title"], "61": ["title", "different_episode"]}
+  },
+  {
+    "case": "Encoded episode counts over a series release year",
+    "input": {"name": "Night.Sky.(2018).0x02.mkv", "language": "en"},
+    "requests": [{"languages": "en", "query": "night sky", "season_number": 0, "episode_number": 2}],
+    "titleRows": [
+      {"files": [{"file_id": 71}], "feature_details": {"parent_title": "Night Sky", "season_number": 1, "episode_number": 2, "year": 2018}, "trusted": true},
+      {"files": [{"file_id": 72}], "feature_details": {"parent_title": "Night Sky", "season_number": 0, "episode_number": 2, "year": 2021}}
+    ],
+    "relevant": [72],
+    "order": [72, 71],
+    "reasons": {"72": ["episode", "title"]}
+  },
+  {
+    "case": "The full release filename wins among equal catalog matches",
+    "input": {"name": "North.Star.2022.1080p.WEB-DL-GroupA.mkv", "language": "en"},
+    "requests": [{"languages": "en", "query": "north star"}],
+    "titleRows": [
+      {"files": [{"file_id": 81}], "release": "North.Star.2022.720p.WEB-DL-GroupA", "trusted": true},
+      {"files": [{"file_id": 82}], "release": "North.Star.2022.1080p.WEB-DL-GroupB", "trusted": true},
+      {"files": [{"file_id": 83}], "release": "North.Star.2022.1080p.BluRay-GroupC", "trusted": true},
+      {"files": [{"file_id": 84, "file_name": "North.Star.2022.1080p.WEB-DL-GroupA.srt"}, {"file_id": 85, "file_name": "Part.2.srt"}], "release": "North.Star.2022.1080p.WEB-DL"},
+      {"files": [{"file_id": 84}], "release": "North.Star.2022.720p", "trusted": true}
+    ],
+    "relevant": [84],
+    "order": [84, 81, 82, 83, 85],
+    "reasons": {"84": ["title", "year", "release"], "85": ["title", "year"]}
+  },
+  {
+    "case": "An exact hash still wins for a misleading filename and year",
+    "input": {"name": "North.Star.2022.mkv", "language": "en", "hash": "1234567890abcdef"},
+    "requests": [{"languages": "en", "moviehash": "1234567890abcdef"}],
+    "hashRows": [
+      {"files": [{"file_id": 91}], "feature_details": {"title": "Night Sky", "year": 2020}, "moviehash_match": true},
+      {"files": [{"file_id": 92}], "release": "North.Star.2022", "trusted": true}
+    ],
+    "relevant": [91],
+    "order": [91, 92],
+    "reasons": {"91": ["hash", "different_year"], "92": ["title", "year", "release"]}
+  },
+  {
+    "case": "Accents and alternate catalog title spelling still match",
+    "input": {"name": "Amelie.2001.mkv", "language": "fr"},
+    "requests": [{"languages": "fr", "query": "amelie"}],
+    "titleRows": [
+      {"files": [{"file_id": 101}], "feature_details": {"title": "Another Film", "year": 2001}, "trusted": true},
+      {"files": [{"file_id": 102}], "feature_details": {"title": "Le Fabuleux Destin d’Amélie Poulain", "movie_name": "Amélie", "year": 2001}}
+    ],
+    "relevant": [102],
+    "order": [102, 101],
+    "reasons": {"102": ["title", "year"], "101": ["year"]}
+  },
+  {
+    "case": "A title whose final number looks like a year stays intact",
+    "input": {"name": "Class.of.1984.1080p.mkv", "language": "en"},
+    "requests": [{"languages": "en", "query": "class of 1984"}],
+    "titleRows": [
+      {"files": [{"file_id": 111}], "feature_details": {"title": "Class of 1999", "year": 1990}, "trusted": true},
+      {"files": [{"file_id": 112}], "feature_details": {"title": "Class of 1984", "year": 1982}}
+    ],
+    "relevant": [112],
+    "order": [112, 111],
+    "reasons": {"112": ["title"]}
+  },
+  {
+    "case": "An explicit title overrides the unrelated inferred year",
+    "input": {"name": "Unknown.1999.mkv", "language": "en", "match": {"title": "North Star"}},
+    "requests": [{"languages": "en", "query": "north star"}],
+    "titleRows": [
+      {"files": [{"file_id": 121}], "feature_details": {"title": "North Star", "year": 2022}, "trusted": true},
+      {"files": [{"file_id": 122}], "feature_details": {"title": "Other Film", "year": 1999}}
+    ],
+    "relevant": [121],
+    "order": [121, 122],
+    "reasons": {"121": ["title"], "122": []}
+  },
+  {
+    "case": "A generic filename without a matching hash asks for a title",
+    "input": {"name": "video_001.mp4", "language": "en", "hash": "1234567890abcdef"},
+    "requests": [{"languages": "en", "moviehash": "1234567890abcdef"}],
+    "needsTitle": true,
+    "order": []
+  },
+  {
+    "case": "An unnamed special with no hash asks for its series title",
+    "input": {"name": "S00E02.1080p.mkv", "language": "en"},
+    "requests": [],
+    "needsTitle": true,
+    "order": []
+  },
+  {
+    "case": "A generic filename can still use a verified hash match",
+    "input": {"name": "video_001.mp4", "language": "en", "hash": "1234567890abcdef"},
+    "requests": [{"languages": "en", "moviehash": "1234567890abcdef"}],
+    "hashRows": [{"files": [{"file_id": 131}], "feature_details": {"title": "North Star"}, "moviehash_match": true}],
+    "relevant": [131],
+    "order": [131],
+    "reasons": {"131": ["hash"]}
+  }
+]

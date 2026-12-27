@@ -1,4 +1,5 @@
 import languages from "../languages.json" with { type: "json" };
+import { ambiguousTitle, rankedFiles, titleParams } from "./matching.mjs";
 
 const apiBase = "https://api.opensubtitles.com/api/v1/";
 const userAgent = "WindowsSubtitleDownloader v1.0";
@@ -97,18 +98,6 @@ async function api(endpoint, auth, signal, { params, payload } = {}) {
   throw new Problem("Too many OpenSubtitles redirects.", 502);
 }
 
-function titleParams(filename) {
-  const stem = filename.replace(/\.[^.]+$/, "").replace(/[._]/g, " ").trim();
-  const episode = /\bS(\d{1,2})\s*E(\d{1,3})\b/i.exec(stem);
-  const year = /\b(?:19|20)\d{2}\b/.exec(stem.slice(1));
-  let title = episode ? stem.slice(0, episode.index) : year ? stem.slice(0, year.index + 1) : stem;
-  title = title.replace(/\b(?:(?:2160|1080|720|480)p?|4k|web[- ]?(?:dl|rip)|blu[- ]?ray|brrip|hdrip|hdtv|dvdrip|remux|hevc|[xh]26[45]|aac|ddp[\d.]*|dts)\b/gi, " ")
-    .replace(/\s+/g, " ").trim().replace(/^[ ([.\-]+|[ ([.\-]+$/g, "");
-  const params = { query: title || stem };
-  if (episode) Object.assign(params, { season_number: Number(episode[1]), episode_number: Number(episode[2]) });
-  return params;
-}
-
 function matchParams(match) {
   if (!match || typeof match !== "object" || Array.isArray(match) ||
       Object.keys(match).some(key => !["title", "season", "episode"].includes(key)))
@@ -130,24 +119,6 @@ function matchParams(match) {
   return params;
 }
 
-function ranked(result) {
-  const score = (a) => (a.moviehash_match ? 1000 : 0) + (a.trusted ? 100 : 0) +
-    Math.min(50, Math.floor((a.download_count || 0) / 100)) + Math.trunc(Number(a.ratings) || 0) +
-    (a.hearing_impaired === false ? 10 : 0);
-  const attrs = (result.data || []).map(item => item.attributes).filter(a => a?.files?.length);
-  const files = new Map();
-  for (const a of attrs.sort((a, b) => score(b) - score(a))) {
-    for (const file of a.files) {
-      const id = Number(file.file_id);
-      if (!Number.isSafeInteger(id) || id < 1 || files.has(id)) continue;
-      files.set(id, { id, name: file.file_name || a.release || "Subtitle " + id, language: a.language,
-        downloads: a.download_count || 0, uploader: a.uploader?.name, match: !!a.moviehash_match,
-        trusted: !!a.trusted, hi: !!a.hearing_impaired, date: a.upload_date || "" });
-    }
-  }
-  return [...files.values()];
-}
-
 async function search(data, signal) {
   const { name, hash, languages: selected = [data.language], hearingImpaired = "include", match = {}, page = 1 } = data;
   if (typeof name !== "string" || !name.trim() || name.length > 512 ||
@@ -160,18 +131,26 @@ async function search(data, signal) {
   if (!["include", "only", "exclude"].includes(hearingImpaired))
     throw new Problem("Invalid hearing-impaired preference.");
   const override = matchParams(match);
+  const details = { ...titleParams(name), ...override };
+  const manualTitle = Object.hasOwn(override, "query");
+  if (manualTitle) delete details.year;
+  if (!manualTitle && ambiguousTitle(details.query)) details.query = "";
+  const release = manualTitle ? "" : name;
   const params = { languages: [...new Set(selected)].sort().join(",") };
   if (hearingImpaired !== "include") params.hearing_impaired = hearingImpaired;
   if (page > 1) params.page = page;
   if (hash && !Object.keys(override).length && data.method !== "title") {
     const result = await api("subtitles", data, signal, { params: { ...params, moviehash: hash } });
-    const files = ranked(result);
+    const files = rankedFiles(result.data, details, release);
     if (files.length || page > 1) return { files, method: "hash", more: page < result.total_pages };
   }
-  const title = { ...titleParams(name), ...override };
+  if (!details.query)
+    return { files: [], method: "title", more: false, needsTitle: true };
+  // Keep the broader provider search so alternate catalog years remain available.
+  const { year, ...title } = details;
   title.query = title.query.toLowerCase();
   const result = await api("subtitles", data, signal, { params: { ...params, ...title } });
-  return { files: ranked(result), method: "title", more: page < result.total_pages };
+  return { files: rankedFiles(result.data, details, release), method: "title", more: page < result.total_pages };
 }
 
 async function download(data, signal) {

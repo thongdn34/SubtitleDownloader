@@ -10,6 +10,7 @@ import requests
 import app
 import opensubtitles
 import provider
+from scripts.subtitle_benchmark import CASES, replay_desktop
 from subtitle_downloader import calculate_hash
 
 HEADERS = {"Origin": "http://localhost", "X-Subframe": "1"}
@@ -50,6 +51,17 @@ def test_shared_subtitle_search(client, monkeypatch, example):
     result = post(client, "search", key="test-key", **example["input"])
     assert result.status_code == example.get("status", 200)
     assert [call.kwargs["params"] for call in upstream.call_args_list] == example["requests"]
+
+
+@pytest.mark.parametrize("example", CASES, ids=lambda example: example["case"])
+def test_subtitle_matching_benchmark(client, example):
+    result = replay_desktop(client, example)
+    assert result["status"] == 200
+    assert result["requests"] == example["requests"]
+    assert result["order"] == example["order"]
+    assert result["needsTitle"] == example.get("needsTitle", False)
+    for file_id, reasons in example.get("reasons", {}).items():
+        assert result["reasons"][file_id] == reasons
 
 
 def test_landing_and_library_routes(client):

@@ -104,6 +104,29 @@ def test_sample_video_is_cached_on_play_and_reopens_offline(hosted):
         page.wait_for_function("() => document.querySelector('video').currentTime > 0")
 
 
+def test_built_player_explains_result_matches(hosted):
+    origin, playwright = hosted
+    with playwright.chromium.launch(channel="chrome") as browser:
+        page = browser.new_page(viewport={"width": 320, "height": 850})
+        page.route("**/api/search", lambda route: route.fulfill(json={
+            "files": [
+                {"id": 1, "name": "Original release", "matchScore": 90, "matchReasons": ["title", "year"]},
+                {"id": 2, "name": "Remake", "matchScore": 20, "matchReasons": ["title", "different_year"]},
+            ],
+            "method": "title",
+            "more": False,
+        }))
+        page.goto(origin + "/player")
+        page.get_by_role("link", name="Try a sample").click()
+        expect(page.locator("#movieTitle")).to_have_text("Beneath the Stars")
+        page.click("#search")
+        page.fill("#secret", "benchmark-key")
+        page.click("#apply")
+        expect(page.locator("#subtitle-result-1")).to_contain_text("Release year match")
+        expect(page.locator("#subtitle-result-2")).to_contain_text("Different release year")
+        assert page.evaluate("document.body.scrollWidth <= innerWidth")
+
+
 def test_hosted_preferences_and_adjusted_webvtt_export(hosted):
     origin, playwright = hosted
     movie = Path(__file__).resolve().parents[1] / "static" / "samples" / "1851190.mp4"

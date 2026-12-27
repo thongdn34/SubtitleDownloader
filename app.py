@@ -479,7 +479,8 @@ def find_subtitles():
                 and data.get("method") != "title"
             ):
                 movie_hash = path.movie_hash
-            name = title + ".mkv"
+            if not isinstance(path, Stream) or not name or title != path.title:
+                name = title + ".mkv"
     else:
         name = PureWindowsPath(data.get("name", "")).name
         movie_hash = data.get("hash", "")

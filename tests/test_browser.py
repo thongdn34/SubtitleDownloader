@@ -445,6 +445,49 @@ def test_search_guides_key_setup_and_uses_manual_recovery(page):
     assert downloads == [8]
 
 
+def test_match_reasons_and_best_match_order_across_pages(page, tmp_path):
+    ambiguous = tmp_path / "video_001.mp4"
+    ambiguous.write_bytes(SAMPLE.read_bytes())
+    inputs = []
+
+    def search(route):
+        data = route.request.post_data_json
+        inputs.append(data)
+        if "match" not in data:
+            route.fulfill(json={"files": [], "method": "title", "more": False, "needsTitle": True})
+        elif data["page"] == 1:
+            route.fulfill(json={"files": [{
+                "id": 15, "name": "Popular remake", "matchScore": 20, "downloads": 500,
+                "matchReasons": ["title", "different_year"],
+            }], "method": "title", "more": True})
+        else:
+            route.fulfill(json={"files": [{
+                "id": 16, "name": "Original release", "matchScore": 90, "downloads": 5,
+                "matchReasons": ["title", "year", "release"],
+            }], "method": "title", "more": False})
+
+    page.route("**/api/search", search)
+    page.set_input_files("#movies", ambiguous)
+    playwright.expect(page.locator("#availability")).to_be_visible()
+    page.click("#search")
+    page.fill("#secret", "benchmark-key")
+    page.click("#apply")
+    playwright.expect(page.locator("#empty h3")).to_have_text("Add a title to search")
+    playwright.expect(page.locator("#matchTitle")).to_be_visible()
+    page.fill("#matchTitle", "North Star")
+    page.click("#search")
+    rows = page.locator(".result")
+    playwright.expect(rows.first).to_contain_text("Different release year")
+    page.click("#more")
+    playwright.expect(rows.first).to_contain_text("Original release")
+    playwright.expect(rows.first).to_contain_text("Release year match")
+    playwright.expect(rows.first).to_contain_text("Release filename match")
+    page.select_option("#sort", "downloads")
+    playwright.expect(rows.first).to_contain_text("Popular remake")
+    assert [item["page"] for item in inputs] == [1, 1, 2]
+    assert inputs[1]["match"] == inputs[2]["match"] == {"title": "North Star"}
+
+
 def test_subtitle_source_and_result_icons(page):
     name = "Identical.release.name." + "long." * 20 + "srt"
     files = [

@@ -17,7 +17,7 @@ PYTHON_SHA256 = "52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec596
 PYTHON_PLATFORM = "x86_64-pc-windows-msvc"
 APP_FILES = (
     "app.py", "offline.py", "opensubtitles.py", "provider.py", "stremio.py",
-    "subtitle_downloader.py", "languages.json",
+    "subtitle_downloader.py", "subtitle_matching.py", "languages.json",
 )
 VERSION_PATTERN = r"\d+\.\d+\.\d+-beta\.\d+"
 
