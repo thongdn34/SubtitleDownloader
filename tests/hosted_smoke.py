@@ -153,3 +153,43 @@ def test_hosted_preferences_and_adjusted_webvtt_export(hosted):
         page.get_by_text("Search options", exact=True).click()
         expect(page.locator("#hearingImpaired")).to_have_value("exclude")
         expect(page.get_by_role("button", name="Remove French from additional languages")).to_be_visible()
+
+
+def test_offline_hosted_player_retains_two_point_sync_and_exports_it(hosted):
+    origin, playwright = hosted
+    movie = Path(__file__).resolve().parents[1] / "static" / "samples" / "1851190.mp4"
+    with playwright.chromium.launch(channel="chrome") as browser:
+        context = browser.new_context(viewport={"width": 320, "height": 850})
+        page = context.new_page()
+        page.goto(origin + "/player")
+        page.wait_for_function("() => navigator.serviceWorker.controller !== null")
+        page.set_input_files("#movies", movie)
+        page.click("#saveOffline")
+        expect(page.locator("#offlineStatus")).to_contain_text("Browser storage")
+        page.set_input_files("#subtitle", {
+            "name": "drift.vtt", "mimeType": "text/vtt",
+            "buffer": (b"WEBVTT\n\n00:01.250 --> 00:02.250\nEarly caption\n\n"
+                       b"00:09.250 --> 00:10.250\nLate caption\n"),
+        })
+        page.locator("#driftSync summary").click()
+        page.fill("#videoTime1", "2")
+        page.fill("#videoTime2", "12")
+        page.get_by_role("button", name="Apply sync").click()
+        expect(page.locator("#driftStatus")).to_have_text("Two-point sync applied.")
+        assert page.evaluate("document.body.scrollWidth <= innerWidth")
+
+        page.get_by_role("button", name="Toggle navigation").click()
+        page.locator('nav a[href="/home"]').click()
+        page.locator(".movie-card a").first.click()
+        expect(page.locator("#driftActive")).to_be_visible()
+        context.set_offline(True)
+        page.reload()
+        expect(page.locator("#trackName")).to_have_text("drift.vtt")
+        expect(page.locator("#driftActive")).to_be_visible()
+        with page.expect_download() as download:
+            page.get_by_role("button", name="Export adjusted SRT").click()
+        assert download.value.suggested_filename == "drift.adjusted.srt"
+        assert download.value.path().read_text(encoding="utf-8") == (
+            "1\n00:00:02,000 --> 00:00:03,250\nEarly caption\n\n"
+            "2\n00:00:12,000 --> 00:00:13,250\nLate caption\n"
+        )

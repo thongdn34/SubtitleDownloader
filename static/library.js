@@ -214,9 +214,11 @@ export function watch(entry, file) {
   checkpoint();
 }
 
-function writeMovie(entry, patch, file) {
+function writeMovie(entry, { patch, file, caption } = {}) {
   const snapshot = indexed(entry);
-  const names = file === undefined ? ["movies"] : ["movies", "files"];
+  const names = ["movies"];
+  if (file !== undefined) names.push("files");
+  if (caption !== undefined) names.push("captions");
   return transaction(names, (tx) => {
     const movies = tx.objectStore("movies");
     const read = movies.get(entry.id);
@@ -238,11 +240,17 @@ function writeMovie(entry, patch, file) {
       if (file) files.put(file, entry.id);
       else files.delete(entry.id);
     }
+    if (caption !== undefined) {
+      // Commit the selected track and its sync points with delay and playback state.
+      const captions = tx.objectStore("captions");
+      if (caption) captions.put(caption, entry.id);
+      else captions.delete(entry.id);
+    }
   });
 }
 
 export async function updateOffline(entry, patch, file) {
-  if (db) await writeMovie(entry, patch, file);
+  if (db) await writeMovie(entry, { patch, file });
   Object.assign(entry, patch);
   if (current?.id === entry.id) {
     Object.assign(current, patch);
@@ -252,7 +260,7 @@ export async function updateOffline(entry, patch, file) {
 
 export async function saveMatch(entry, match) {
   entry.subtitleMatch = match;
-  if (db) await writeMovie(entry, { subtitleMatch: match });
+  if (db) await writeMovie(entry, { patch: { subtitleMatch: match } });
 }
 
 export async function saveBrowserCopy(entry, file) {
@@ -265,25 +273,20 @@ export async function saveBrowserCopy(entry, file) {
   if (temporary?.id === entry.id) temporary = undefined;
 }
 
-export function persist(entry) {
+function persist(entry, caption) {
   if (!db) {
     memory.set(entry.id, entry);
     if (memory.size > pageSize) memory.delete(memory.keys().next().value);
     return Promise.resolve();
   }
-  return writeMovie(entry).catch(() => {
+  return writeMovie(entry, { caption }).catch(() => {
     if (current === entry) {
-      failed = "Cannot save history. Check available browser storage.";
+      if (caption !== undefined && caption === lastCaption) lastCaption = undefined;
+      failed = caption === undefined
+        ? "Cannot save history. Check available browser storage."
+        : "Cannot save subtitles. Check available browser storage.";
       availability(entry);
     }
-  });
-}
-
-function writeCaption(id, caption) {
-  return transaction(["captions"], (tx) => {
-    const table = tx.objectStore("captions");
-    if (caption) table.put(caption, id);
-    else table.delete(id);
   });
 }
 
@@ -340,14 +343,9 @@ export function checkpoint() {
     delete state.position;
   }
   Object.assign(current, state);
-  if (db && state.caption !== lastCaption) {
-    lastCaption = state.caption;
-    writeCaption(current.id, state.caption).catch(() => {
-      failed = "Cannot save subtitles. Check available browser storage.";
-      availability(current);
-    });
-  }
-  persist(current);
+  const caption = state.caption !== lastCaption ? state.caption ?? null : undefined;
+  lastCaption = state.caption;
+  persist(current, caption);
 }
 
 export function stopWatching() {
@@ -368,22 +366,12 @@ video.addEventListener("timeupdate", () => {
     checkpoint();
   }
 });
-for (const event of ["pause", "seeked", "ended"]) {
+for (const event of ["pause", "seeked", "ended", "subtitlechange"]) {
   video.addEventListener(event, checkpoint);
 }
 window.addEventListener("pagehide", checkpoint);
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) checkpoint();
-});
-$("playerPage").addEventListener("click", () => {
-  if (!current) return;
-  const state = playbackInfo();
-  if (
-    current.delay !== state.delay ||
-    current.visible !== state.visible ||
-    current.caption !== state.caption
-  )
-    checkpoint();
 });
 
 export async function forget(entry) {

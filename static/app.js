@@ -737,6 +737,7 @@ async function loadLocal(file) {
 
 $("remove").onclick = () => {
   clearTrack();
+  checkpoint();
   if (results.length) render();
 };
 function chooseLocalSubtitle() {

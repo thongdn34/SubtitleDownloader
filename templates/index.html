@@ -136,20 +136,20 @@
               <h2>{{icon("monitor-play")}}Player</h2>
               <button id="mode" {% if hosted %}hidden{% endif %} title="Playback settings"><i class="dot ready"></i><span>Local playback</span>{{icon("chevron-down")}}</button>
             </div>
-            <div class="screen" id="screen">
+            <div class="screen" id="screen" tabindex="0" role="region" aria-label="Video player">
               <video id="video" playsinline preload="metadata"></video>
               <button class="bigplay" id="bigplay" aria-label="Choose movie to play">{{icon("play")}}</button>
               <div id="videoError" hidden></div>
               <div class="controls" id="controls">
                 <input id="seek" type="range" aria-label="Seek" step="0.01" min="0" max="1" value="0" disabled>
                 <div class="buttons">
-                  <button id="backTen" class="seek-step" aria-label="Back 10 seconds" title="Back 10 seconds" disabled>{{icon("rotate-ccw")}}<span aria-hidden="true">10</span></button>
-                  <button id="play" aria-label="Play">{{icon("play")}}</button>
-                  <button id="forwardTen" class="seek-step" aria-label="Forward 10 seconds" title="Forward 10 seconds" disabled>{{icon("rotate-ccw")}}<span aria-hidden="true">10</span></button>
-                  <button id="mute" aria-label="Mute">{{icon("volume-2")}}</button>
+                  <button id="backTen" class="seek-step" aria-label="Back 10 seconds" title="Back 10 seconds (Left arrow)" aria-keyshortcuts="ArrowLeft" disabled>{{icon("rotate-ccw")}}<span aria-hidden="true">10</span></button>
+                  <button id="play" aria-label="Play" aria-keyshortcuts="Space K">{{icon("play")}}</button>
+                  <button id="forwardTen" class="seek-step" aria-label="Forward 10 seconds" title="Forward 10 seconds (Right arrow)" aria-keyshortcuts="ArrowRight" disabled>{{icon("rotate-ccw")}}<span aria-hidden="true">10</span></button>
+                  <button id="mute" aria-label="Mute" aria-keyshortcuts="M">{{icon("volume-2")}}</button>
                   <span id="time">0:00 / 0:00</span>
-                  <button id="captions" aria-label="Toggle captions" aria-pressed="false">{{icon("closed-caption")}}</button>
-                  <button id="full" aria-label="Fullscreen">{{icon("maximize")}}</button>
+                  <button id="captions" aria-label="Toggle captions" aria-keyshortcuts="C" aria-pressed="false">{{icon("closed-caption")}}</button>
+                  <button id="full" aria-label="Fullscreen" aria-keyshortcuts="F">{{icon("maximize")}}</button>
                 </div>
               </div>
             </div>
@@ -168,6 +168,50 @@
               <button id="remove">Remove</button>
             </div>
             <p id="exportStatus" role="status" hidden></p>
+            <details id="driftSync" class="player-settings" hidden>
+              <summary>Two-point sync <span id="driftActive" hidden>Applied</span></summary>
+              <form id="driftForm" novalidate aria-describedby="driftInstructions">
+                <p id="driftInstructions">The first and last subtitle times are filled in. Change them to use other lines. For each point, enter when the line is spoken in the video or pause there and use the playhead.</p>
+                <div class="sync-points">
+                  {% for index, label in [(1, "First point"), (2, "Second point")] %}
+                  <fieldset>
+                    <legend>{{ label }}</legend>
+                    <label for="subtitleTime{{ index }}">Original subtitle time</label>
+                    <input id="subtitleTime{{ index }}" placeholder="00:00:00.000" maxlength="18" autocomplete="off" spellcheck="false" required>
+                    <label for="videoTime{{ index }}">Matching video time</label>
+                    <div class="sync-time">
+                      <input id="videoTime{{ index }}" placeholder="00:00:00.000" maxlength="18" autocomplete="off" spellcheck="false" required>
+                      <button id="usePlayhead{{ index }}" class="outlined" type="button" aria-label="Use playhead for {{ label | lower }}" disabled>Use playhead</button>
+                    </div>
+                  </fieldset>
+                  {% endfor %}
+                </div>
+                <div class="actions">
+                  <button id="clearDrift" class="outlined" type="button" disabled>Clear sync</button>
+                  <button class="primary" type="submit">Apply sync</button>
+                </div>
+                <p id="driftStatus" role="status" hidden></p>
+              </form>
+            </details>
+            <details class="player-settings">
+              <summary>Caption appearance and shortcuts</summary>
+              <div class="caption-options">
+                <label>Caption size
+                  <select id="captionSize">
+                    <option value="small">Small</option>
+                    <option value="standard" selected>Standard</option>
+                    <option value="large">Large</option>
+                  </select>
+                </label>
+                <label>Caption contrast
+                  <select id="captionContrast">
+                    <option value="standard">Standard</option>
+                    <option value="high">High contrast</option>
+                  </select>
+                </label>
+              </div>
+              <p>Focus the video player for shortcuts. <kbd>Space</kbd> or <kbd>K</kbd> plays or pauses, <kbd>←</kbd> and <kbd>→</kbd> seek 10 seconds, <kbd>M</kbd> mutes, <kbd>C</kbd> toggles captions, and <kbd>F</kbd> switches fullscreen.</p>
+            </details>
           </section>
           <section class="panel results">
             <div class="bar">

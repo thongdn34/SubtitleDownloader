@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import worker from "../cloudflare/worker.mjs";
 import limiter from "../cloudflare/rate-limiter.mjs";
-import { parseSubtitle, toSrt } from "../static/subtitles.js";
+import { adjustedCues, formatTimecode, parseSubtitle, parseTimecode, toSrt, validSyncPoints } from "../static/subtitles.js";
 import searchCases from "./fixtures/subtitle-search.json" with { type: "json" };
 import { cases, replayHosted } from "../scripts/subtitle_benchmark.mjs";
 
@@ -36,6 +36,34 @@ test("adjusted SRT clips crossing cues and drops cues before the start", () => {
   assert.match(toSrt(captions, 300), /00:00:00,320 --> 00:00:00,400/);
   assert.equal(toSrt(captions, -200), "1\n00:00:00,000 --> 00:00:00,340\nKeep\nthe second line\n\n2\n00:00:01,050 --> 00:00:01,800\nKeep too\n");
   assert.equal(toSrt(captions, -3000), "");
+});
+
+test("two-point sync maps cue starts and ends with the same millisecond precision as SRT export", () => {
+  const points = [[1000, 0], [11000, 12000]];
+  const cues = [[0, 0.5, "Before"], [0.75, 1.5, "Clipped"], [1, 2, "Early"], [11, 12, "Late"]];
+  assert.deepEqual([...adjustedCues(cues, 100, points)], [
+    [0, 700, "Clipped"], [100, 1300, "Early"], [12100, 13300, "Late"],
+  ]);
+  assert.equal(toSrt(cues, 0, points),
+    "1\n00:00:00,000 --> 00:00:00,600\nClipped\n\n" +
+    "2\n00:00:00,000 --> 00:00:01,200\nEarly\n\n" +
+    "3\n00:00:12,000 --> 00:00:13,200\nLate\n");
+  assert.deepEqual([...adjustedCues([[1, 2, "Early"], [11, 12, "Late"]], 0, [[1000, 1500], [11000, 9500]])], [
+    [1500, 2300, "Early"], [9500, 10300, "Late"],
+  ]);
+});
+
+test("sync fields accept SRT timecodes and reject reversed or incomplete sync points", () => {
+  assert.equal(parseTimecode("1:02:03,450"), 3723450);
+  assert.equal(parseTimecode("2:04.125"), 124125);
+  assert.equal(parseTimecode("14.1"), 14100);
+  assert.equal(formatTimecode(14100), "00:00:14.100");
+  for (const value of ["", "00:01:60.050", "00:61:05", "-1.0", "1.0009", "bogus"])
+    assert.ok(Number.isNaN(parseTimecode(value)));
+  for (const points of [[[1000, 5000], [1000, 6000]], [[1000, 5000], [2000, 5000]], [[1000, 5000], [2000, 3000]], [[1, 2]]]) {
+    assert.equal(validSyncPoints(points), false);
+    assert.equal(toSrt([[1, 2, "Early"]], 100, points), "1\n00:00:01,100 --> 00:00:02,100\nEarly\n");
+  }
 });
 
 for (const example of searchCases) {

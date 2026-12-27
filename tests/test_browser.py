@@ -14,6 +14,12 @@ import stremio
 
 playwright = pytest.importorskip("playwright.sync_api")
 SAMPLE = Path(app.app.static_folder) / "samples" / "1851190.mp4"
+DRIFT_CAPTIONS = {
+    "name": "drift.srt", "mimeType": "text/plain",
+    "buffer": (b"1\n00:00:01,000 --> 00:00:02,000\nEarly line\n\n"
+               b"2\n00:00:05,000 --> 00:00:06,000\nMiddle line\n\n"
+               b"3\n00:00:11,000 --> 00:00:12,000\nLate line\n"),
+}
 
 
 @pytest.fixture
@@ -356,6 +362,136 @@ def test_export_adjusted_srt_from_a_local_caption(page):
     assert download.value.suggested_filename == "captions.adjusted.srt"
     assert download.value.path().read_text(encoding="utf-8") == "1\n00:00:00,000 --> 00:00:02,250\nKept\n"
     playwright.expect(page.locator("#delay")).to_have_text("-0.1s")
+
+
+def video_time(page, time):
+    page.locator("video").evaluate("""(video, time) => {
+      if (video.currentTime === time && !video.seeking) return;
+      return new Promise(resolve => {
+        video.addEventListener("seeked", resolve, { once: true });
+        video.currentTime = time;
+      });
+    }""", time)
+
+
+def cue_times(page):
+    return page.locator("video").evaluate(
+        "(video) => Array.from(video.textTracks[0].cues, cue => [cue.startTime, cue.endTime])"
+    )
+
+
+def test_two_point_sync_aligns_and_exports_after_offline_copy_resume(page):
+    page.set_input_files("#movies", SAMPLE)
+    playwright.expect(page.locator("#saveOffline")).to_be_visible()
+    page.click("#saveOffline")
+    playwright.expect(page.locator("#offlineStatus")).to_contain_text("Browser storage")
+    page.set_input_files("#subtitle", DRIFT_CAPTIONS)
+    page.click("#later")
+    page.locator("#driftSync summary").click()
+    playwright.expect(page.locator("#subtitleTime1")).to_have_value("00:00:01.000")
+    playwright.expect(page.locator("#subtitleTime2")).to_have_value("00:00:11.000")
+    video_time(page, 2)
+    page.click("#usePlayhead1")
+    playwright.expect(page.locator("#videoTime1")).to_have_value("00:00:02.000")
+    page.fill("#videoTime2", "1")
+    page.get_by_role("button", name="Apply sync").click()
+    playwright.expect(page.locator("#driftStatus")).to_contain_text("must both be later")
+    assert cue_times(page)[0] == [1.1, 2.1]
+
+    video_time(page, 14)
+    page.click("#usePlayhead2")
+    page.get_by_role("button", name="Apply sync").click()
+    playwright.expect(page.locator("#driftActive")).to_be_visible()
+    playwright.expect(page.locator("#delay")).to_have_text("0.0s")
+    assert cue_times(page) == [[2, 3.2], [6.8, 8], [14, 15.2]]
+    for time, expected in [(2.1, "Early line"), (14.1, "Late line")]:
+        video_time(page, time)
+        page.wait_for_function(
+            "(text) => document.querySelector('video').textTracks[0].activeCues?.[0]?.text === text", arg=expected,
+        )
+
+    page.click("#later")
+    page.locator('nav a[href="/home"]').click()
+    page.locator(".movie-card a").first.click()
+    playwright.expect(page.locator("#delay")).to_have_text("0.1s")
+    page.reload()
+    playwright.expect(page.locator("#offlineStatus")).to_contain_text("Browser storage")
+    playwright.expect(page.locator("#delay")).to_have_text("0.1s")
+    assert cue_times(page) == [[2.1, 3.3], [6.9, 8.1], [14.1, 15.3]]
+    with page.expect_download() as download:
+        page.get_by_role("button", name="Export adjusted SRT").click()
+    assert download.value.suggested_filename == "drift.adjusted.srt"
+    assert download.value.path().read_text(encoding="utf-8") == (
+        "1\n00:00:02,100 --> 00:00:03,300\nEarly line\n\n"
+        "2\n00:00:06,900 --> 00:00:08,100\nMiddle line\n\n"
+        "3\n00:00:14,100 --> 00:00:15,300\nLate line\n"
+    )
+    page.locator("#driftSync summary").click()
+    playwright.expect(page.locator("#videoTime2")).to_have_value("00:00:14.000")
+    page.get_by_role("button", name="Clear sync").click()
+    playwright.expect(page.locator("#driftActive")).to_be_hidden()
+    assert cue_times(page) == [[1.1, 2.1], [5.1, 6.1], [11.1, 12.1]]
+
+
+def test_two_point_sync_uses_the_movie_clock_in_compatibility_mode(page):
+    page.get_by_role("link", name="Player", exact=True).click()
+    page.fill("#path", str(SAMPLE))
+    page.press("#path", "Tab")
+    playwright.expect(page.locator("#forwardTen")).to_be_enabled()
+    page.set_input_files("#subtitle", DRIFT_CAPTIONS)
+    playwright.expect(page.locator("#trackName")).to_have_text("drift.srt")
+    page.click("#mode")
+    page.get_by_role("button", name="Use compatibility mode").click()
+    playwright.expect(page.locator("#mode")).to_contain_text("Compatibility")
+    page.click("#forwardTen")
+    playwright.expect(page.locator("video")).to_have_attribute("src", re.compile(r"/compatible/.*start=10"))
+    page.locator("#driftSync summary").click()
+    page.click("#usePlayhead2")
+    assert page.locator("#videoTime2").input_value().startswith("00:00:10.")
+    page.fill("#videoTime1", "2")
+    page.fill("#videoTime2", "14")
+    page.get_by_role("button", name="Apply sync").click()
+    assert cue_times(page) == [[4, pytest.approx(5.2)]]
+    with page.expect_download() as download:
+        page.get_by_role("button", name="Export adjusted SRT").click()
+    exported = download.value.path().read_text(encoding="utf-8")
+    assert "00:00:02,000 --> 00:00:03,200\nEarly line" in exported
+    assert "00:00:14,000 --> 00:00:15,200\nLate line" in exported
+
+
+def test_playback_shortcuts_and_caption_appearance(page):
+    page.get_by_role("link", name="Try a sample").click()
+    video = page.locator("#video")
+    playwright.expect(page.locator("#trackSource")).to_have_text("Sample")
+    page.locator("#screen").focus()
+    page.keyboard.press("Space")
+    playwright.expect(video).to_have_js_property("paused", False)
+    page.keyboard.press("k")
+    playwright.expect(video).to_have_js_property("paused", True)
+    page.keyboard.press("ArrowRight")
+    playwright.expect(page.locator("#time")).to_have_text("0:06 / 0:06")
+    page.keyboard.press("ArrowLeft")
+    playwright.expect(page.locator("#time")).to_have_text("0:00 / 0:06")
+    page.keyboard.press("m")
+    playwright.expect(video).to_have_js_property("muted", True)
+    page.keyboard.press("c")
+    playwright.expect(page.locator("#captions")).to_have_attribute("aria-pressed", "false")
+    page.locator("#captions").focus()
+    page.keyboard.press("Space")
+    playwright.expect(page.locator("#captions")).to_have_attribute("aria-pressed", "true")
+    playwright.expect(video).to_have_js_property("paused", True)
+    page.get_by_text("Search options", exact=True).click()
+    page.locator("#matchTitle").press("c")
+    playwright.expect(page.locator("#matchTitle")).to_have_value("c")
+    playwright.expect(page.locator("#captions")).to_have_attribute("aria-pressed", "true")
+    page.get_by_text("Caption appearance and shortcuts", exact=True).click()
+    page.select_option("#captionSize", "large")
+    page.select_option("#captionContrast", "high")
+    page.set_viewport_size({"width": 320, "height": 850})
+    assert page.evaluate("document.body.scrollWidth <= innerWidth")
+    page.reload()
+    playwright.expect(video).to_have_attribute("data-caption-size", "large")
+    playwright.expect(video).to_have_attribute("data-caption-contrast", "high")
 
 
 def test_first_run_can_pick_a_subtitle_before_the_video(page):

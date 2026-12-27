@@ -18,20 +18,48 @@ function seconds(value) {
   return value.replace(",", ".").split(":").reduce((sum, part) => sum * 60 + Number(part), 0);
 }
 
-function stamp(ms) {
+export function formatTimecode(ms, separator = ".") {
   const pair = (n) => String(n).padStart(2, "0");
   return pair(Math.floor(ms / 3600000)) + ":" + pair(Math.floor(ms / 60000) % 60) +
-    ":" + pair(Math.floor(ms / 1000) % 60) + "," + String(ms % 1000).padStart(3, "0");
+    ":" + pair(Math.floor(ms / 1000) % 60) + separator + String(ms % 1000).padStart(3, "0");
 }
 
-export function toSrt(cues, delayMs = 0) {
-  const blocks = [];
+export function parseTimecode(value) {
+  const parts = value.trim().replace(",", ".").split(":");
+  if (parts.length > 3 || !parts.slice(0, -1).every(part => /^[0-9]+$/.test(part)) ||
+      !/^[0-9]+(?:\.[0-9]{1,3})?$/.test(parts.at(-1))) return NaN;
+  const times = parts.map(Number);
+  if ((times.length > 1 && times.at(-1) >= 60) || (times.length === 3 && times[1] >= 60)) return NaN;
+  const ms = Math.round(1000 * times.reduce((total, part) => 60 * total + part, 0));
+  return Number.isSafeInteger(ms) ? ms : NaN;
+}
+
+// Each point is [original cue start, matching video time], in milliseconds.
+export function validSyncPoints(points) {
+  return Array.isArray(points) && points.length === 2 &&
+    points.every(point => Array.isArray(point) && point.length === 2 &&
+      point.every(ms => Number.isSafeInteger(ms) && ms >= 0)) &&
+    points[0][0] < points[1][0] && points[0][1] < points[1][1];
+}
+
+export function* adjustedCues(cues, delayMs = 0, points = null) {
+  const [[source, target], [lastSource, lastTarget]] = validSyncPoints(points) ? points : [[0, 0], [1, 1]];
+  const scale = (lastTarget - target) / (lastSource - source);
+  const time = (seconds) => Math.round(target + (seconds * 1000 - source) * scale + delayMs);
   for (const [start, end, words] of cues) {
     if (!Number.isFinite(start) || !Number.isFinite(end)) continue;
-    const inTime = Math.max(0, Math.round(start * 1000) + delayMs);
-    const outTime = Math.round(end * 1000) + delayMs;
-    if (outTime <= inTime) continue;
-    blocks.push([blocks.length + 1, stamp(inTime) + " --> " + stamp(outTime), words, ""].join("\n"));
+    const inTime = Math.max(0, time(start));
+    const outTime = time(end);
+    if (Number.isSafeInteger(inTime) && Number.isSafeInteger(outTime) && outTime > inTime)
+      yield [inTime, outTime, words];
+  }
+}
+
+export function toSrt(cues, delayMs = 0, points = null) {
+  const blocks = [];
+  for (const [start, end, words] of adjustedCues(cues, delayMs, points)) {
+    const timing = formatTimecode(start, ",") + " --> " + formatTimecode(end, ",");
+    blocks.push([blocks.length + 1, timing, words, ""].join("\n"));
   }
   return blocks.join("\n");
 }

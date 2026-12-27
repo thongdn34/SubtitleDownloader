@@ -73,7 +73,7 @@ The theme menu remembers Dark, Light or System. The help bubble answers common q
 2. Use **Load subtitle** if you already have a caption file. To find one online, choose a language and press **Search subtitles**. Follow the prompt to get and paste your [OpenSubtitles consumer key](https://www.opensubtitles.com/en/consumers). You can optionally sign in to use your account’s download allowance.
 3. The app searches by movie hash first, then by title if there are no usable hash results. It recognizes forms such as `S02E03`, `0x03` and `Special 03`, with specials in season 0. If the filename is too generic to infer a title, enter one in **Search options**. You can also override the season and episode. Overrides are saved with the movie in watch history.
 4. Click a subtitle to play it with the movie. Each uncached selection requests a download from OpenSubtitles and can consume quota. The tab caches the last 20 downloaded tracks. Use the sort menu to reorder loaded results or **Load more** for additional pages.
-5. Toggle captions with **CC**. The timing controls move captions 0.1 seconds per click. Positive delay shows captions later. Choose **Export SRT** in the timing bar to save the adjusted captions from a local file or an OpenSubtitles download. The download icon next to a provider track still saves its original timing.
+5. Toggle captions with **CC**. The timing controls move captions 0.1 seconds per click. Positive delay shows captions later. Use **Two-point sync** if subtitles gradually drift out of time. Choose **Export SRT** to save the adjusted captions. The download icon next to a provider track still saves its original timing.
 
 **Search options** also let you search up to five languages together and include, exclude, or require hearing-impaired subtitles. Subframe remembers these preferences in the current browser profile. The first visit uses your local configuration language when available, with Vietnamese as the fallback.
 
@@ -82,6 +82,20 @@ The theme menu remembers Dark, Light or System. The help bubble answers common q
 If a search or preview fails, the results panel shows the recovery action. Update a rejected key, wait for a rate limit or quota to clear, or retry an unavailable service. Use **Load subtitle file** in the panel to continue with a caption file you already have.
 
 Use **Load subtitle** to open an existing SRT, WebVTT, ASS or SSA file up to 4 MiB. Local preview works offline once dependencies are installed. Preview uses timed text and does not reproduce advanced ASS styling.
+
+### Correct subtitle drift
+
+1. Open **Two-point sync** after loading a subtitle. The first and last original subtitle times are filled in. Change them if you want to use two different lines far apart.
+2. Enter the video time when each line is spoken, or pause at that point and choose **Use playhead**. You can enter seconds or a time such as `01:24:05.250`.
+3. Choose **Apply sync**. Subframe lines up both references and adjusts the timing between them. Applying new points resets the manual delay. Use the delay buttons afterwards if you want to shift all cues slightly.
+
+The correction is saved with that subtitle in watch history. **Clear sync** removes the two-point correction. Adjusted SRT export includes both the correction and the current delay.
+
+### Keyboard and caption appearance
+
+Focus the video player to use **Space** or **K** for play and pause, **Left** and **Right** to seek 10 seconds, **M** to mute, **C** to toggle captions, and **F** for fullscreen. Text fields and the seek slider keep their usual keyboard controls.
+
+Open **Caption appearance and shortcuts** below the video to change the caption size or choose higher contrast. The browser profile remembers these choices.
 
 ## Stream from Stremio
 

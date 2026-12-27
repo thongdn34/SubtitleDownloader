@@ -1,4 +1,4 @@
-import { toSrt } from "./subtitles.js";
+import { adjustedCues, formatTimecode, parseTimecode, toSrt, validSyncPoints } from "./subtitles.js";
 
 export const hosted = document.documentElement.hasAttribute("data-hosted");
 export const $ = (id) => document.getElementById(id);
@@ -16,9 +16,15 @@ const seek = $("seek");
 const backTen = $("backTen");
 const forwardTen = $("forwardTen");
 const track = video.addTextTrack("subtitles", "Subframe");
+const syncFields = [1, 2].map(number => ({
+  subtitle: $("subtitleTime" + number),
+  video: $("videoTime" + number),
+  playhead: $("usePlayhead" + number),
+}));
 let movie, caption, duration, idleTimer;
 let offset = 0;
 let delay = 0;
+let captionLine = 78;
 let compatible = false;
 let scrubbing = false;
 let revision = 0, retryTimer, retryCount = 0, resumeOnRetry = false;
@@ -43,6 +49,7 @@ function drawTime(position = offset + video.currentTime) {
   const total = mediaDuration();
   const valid = Number.isFinite(total) && total > 0;
   seek.disabled = backTen.disabled = forwardTen.disabled = !valid;
+  for (const { playhead } of syncFields) playhead.disabled = !valid;
   seek.max = valid ? total : 1;
   seek.value = position;
   seek.style.setProperty("--position", (100 * position) / seek.max + "%");
@@ -54,27 +61,72 @@ function showCaptions(enabled) {
   $("captions").setAttribute("aria-pressed", String(enabled));
 }
 
+function positionCaptions() {
+  const { top, height } = screen.getBoundingClientRect();
+  if (!height) return;
+  // Keep the last line above the seek control on narrow and fullscreen layouts.
+  const line = Math.max(48, Math.min(86, (seek.getBoundingClientRect().top - top - 8) / height * 100));
+  if (line === captionLine) return;
+  captionLine = line;
+  for (const cue of track.cues || []) cue.line = line;
+}
+
+if ("ResizeObserver" in window) {
+  const resize = new ResizeObserver(positionCaptions);
+  resize.observe(screen);
+  resize.observe($("controls"));
+}
+
 function rebuild() {
   const visible = track.mode === "showing";
   track.mode = "hidden";
   for (const cue of Array.from(track.cues)) track.removeCue(cue);
-  for (const [start, end, text] of caption?.data.cues || []) {
-    const shift = delay / 10 - offset;
-    if (end + shift <= 0) continue;
+  for (const [start, end, text] of adjustedCues(caption?.data.cues || [], delay * 100, caption?.syncPoints)) {
+    const endInVideo = end / 1000 - offset;
+    if (endInVideo <= 0) continue;
     const plain = text
       .replaceAll("&", "&amp;")
       .replaceAll("<", "&lt;")
       .replaceAll(">", "&gt;");
-    const cue = new VTTCue(Math.max(0, start + shift), end + shift, plain);
-    // Keep the last line above the custom seek bar, including on small screens.
+    const cue = new VTTCue(Math.max(0, start / 1000 - offset), endInVideo, plain);
     cue.snapToLines = false;
-    cue.line = 78;
+    cue.line = captionLine;
     cue.lineAlign = "end";
+    cue.size = 90;
     track.addCue(cue);
   }
   showCaptions(visible);
   $("delay").value = (delay / 10).toFixed(1) + "s";
   $("exportStatus").hidden = true;
+}
+
+function setDriftStatus(message = "") {
+  $("driftStatus").textContent = message;
+  $("driftStatus").hidden = !message;
+}
+
+function drawDrift() {
+  const active = validSyncPoints(caption?.syncPoints);
+  $("driftActive").hidden = !active;
+  $("clearDrift").disabled = !active;
+}
+
+function fillDriftFields() {
+  const points = validSyncPoints(caption?.syncPoints) ? caption.syncPoints : null;
+  const cues = caption?.data.cues ?? [];
+  const starts = [cues[0]?.[0], cues.at(-1)?.[0]];
+  for (const [index, fields] of syncFields.entries()) {
+    const start = points?.[index][0] ?? Math.max(0, Math.round(1000 * starts[index]));
+    fields.subtitle.value = Number.isSafeInteger(start) ? formatTimecode(start) : "";
+    fields.video.value = points ? formatTimecode(points[index][1]) : "";
+  }
+  drawDrift();
+  setDriftStatus();
+}
+
+function timingChanged() {
+  rebuild();
+  video.dispatchEvent(new Event("subtitlechange"));
 }
 
 const trackSource = document.createElement("span");
@@ -93,6 +145,9 @@ export function setSubtitle(next, saved) {
   $("trackName").textContent = name || "No subtitle selected";
   $("trackName").title = name || "";
   $("sync").hidden = !data;
+  $("driftSync").hidden = !data;
+  $("driftSync").open = false;
+  fillDriftFields();
   if ($("save").href) URL.revokeObjectURL($("save").href);
   $("save").removeAttribute("href");
   $("save").hidden = !filename;
@@ -295,7 +350,11 @@ video.ontimeupdate = () => {
   if (!scrubbing) drawTime();
 };
 video.onplay = video.onpause = video.onended = playbackState;
-video.onclick = $("play").onclick = $("bigplay").onclick = toggle;
+video.onclick = $("bigplay").onclick = () => {
+  if (movie) screen.focus({ preventScroll: true });
+  toggle();
+};
+$("play").onclick = toggle;
 screen.onpointermove = screen.onfocusin = wake;
 seek.oninput = () => {
   scrubbing = true;
@@ -331,26 +390,56 @@ $("switchMode").onclick = () => {
   switchMode();
 };
 $("captions").onclick = () => {
-  if (caption) showCaptions(track.mode !== "showing");
-  else $("subtitle").click();
+  if (!caption) return $("subtitle").click();
+  showCaptions(track.mode !== "showing");
+  video.dispatchEvent(new Event("subtitlechange"));
 };
 $("earlier").onclick = () => {
   delay--;
-  rebuild();
+  timingChanged();
 };
 $("later").onclick = () => {
   delay++;
-  rebuild();
+  timingChanged();
 };
 $("reset").onclick = () => {
   delay = 0;
-  rebuild();
+  timingChanged();
+};
+$("driftForm").oninput = () => setDriftStatus();
+for (const fields of syncFields) {
+  fields.playhead.onclick = () => {
+    fields.video.value = formatTimecode(Math.round((offset + video.currentTime) * 1000));
+    setDriftStatus();
+  };
+}
+$("driftForm").onsubmit = (event) => {
+  event.preventDefault();
+  if (!caption) return;
+  const points = syncFields.map(fields => [parseTimecode(fields.subtitle.value), parseTimecode(fields.video.value)]);
+  if (points.some(point => point.some(Number.isNaN)))
+    return setDriftStatus("Enter all four times. Use a time such as 00:01:23.450 or enter seconds.");
+  if (!validSyncPoints(points))
+    return setDriftStatus("The second subtitle and video times must both be later than the first.");
+  caption = { ...caption, syncPoints: points };
+  delay = 0;
+  drawDrift();
+  timingChanged();
+  setDriftStatus("Two-point sync applied.");
+};
+$("clearDrift").onclick = () => {
+  if (!caption) return;
+  caption = { ...caption, syncPoints: null };
+  fillDriftFields();
+  timingChanged();
+  syncFields[0].subtitle.focus();
+  setDriftStatus("Two-point sync cleared.");
 };
 $("exportSrt").onclick = () => {
   if (!caption) return;
-  const srt = toSrt(caption.data.cues, delay * 100);
+  const srt = toSrt(caption.data.cues, delay * 100, caption.syncPoints);
   if (!srt) {
-    $("exportStatus").textContent = "The current delay places every subtitle before the start of the video.";
+    $("exportStatus").textContent = "The current timing leaves no subtitle cues to export.";
     $("exportStatus").hidden = false;
     return;
   }
@@ -366,3 +455,41 @@ $("exportSrt").onclick = () => {
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
+
+const shortcutButtons = new Map([
+  [" ", $("play")], ["k", $("play")], ["arrowleft", backTen], ["arrowright", forwardTen],
+  ["m", $("mute")], ["c", $("captions")], ["f", $("full")],
+]);
+screen.addEventListener("keydown", (event) => {
+  if (!movie || event.defaultPrevented || event.isComposing ||
+      event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+      event.target.closest("input, textarea, select, [contenteditable]")) return;
+  if (event.key === " " && event.target.closest("button, a")) return;
+  const button = shortcutButtons.get(event.key.toLowerCase());
+  if (!button || button.disabled) return;
+  event.preventDefault();
+  if (event.repeat) return;
+  button.click();
+  wake();
+});
+
+const appearanceKey = "subframe.captionAppearance";
+const appearance = { size: $("captionSize"), contrast: $("captionContrast") };
+try {
+  const preferences = JSON.parse(localStorage.getItem(appearanceKey));
+  for (const [key, select] of Object.entries(appearance)) {
+    if ([...select.options].some(option => option.value === preferences?.[key]))
+      select.value = preferences[key];
+  }
+} catch {}
+function drawAppearance() {
+  video.dataset.captionSize = appearance.size.value;
+  video.dataset.captionContrast = appearance.contrast.value;
+}
+for (const select of Object.values(appearance)) select.onchange = () => {
+  drawAppearance();
+  try {
+    localStorage.setItem(appearanceKey, JSON.stringify({ size: appearance.size.value, contrast: appearance.contrast.value }));
+  } catch {}
+};
+drawAppearance();

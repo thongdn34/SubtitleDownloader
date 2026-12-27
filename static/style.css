@@ -424,12 +424,16 @@ footer,
 .screen {
   position: relative;
   aspect-ratio: 16/9;
+  container-type: inline-size;
   isolation: isolate;
   background: #050509 url(sunset.webp) right center/cover;
   overflow: hidden;
 }
 .screen.loaded {
   background: black;
+}
+.screen:focus-visible {
+  outline-offset: -2px;
 }
 video {
   display: block;
@@ -439,9 +443,23 @@ video {
   cursor: pointer;
 }
 video::cue {
-  background: #000a;
+  background-color: #000d;
   color: white;
   font-family: Inter, sans-serif;
+  font-weight: 600;
+  font-size: clamp(15px, 3.5cqw, 36px);
+  text-shadow: 0 1px 2px black;
+}
+video[data-caption-size="small"]::cue {
+  font-size: clamp(12px, 2.9cqw, 30px);
+}
+video[data-caption-size="large"]::cue {
+  font-size: clamp(19px, 4.5cqw, 46px);
+}
+video[data-caption-contrast="high"]::cue {
+  background-color: black;
+  font-weight: 750;
+  text-shadow: -1px 0 black, 1px 0 black, 0 -1px black, 0 1px black, 0 2px 4px black;
 }
 .bigplay {
   position: absolute;
@@ -491,7 +509,7 @@ video::cue {
   background: linear-gradient(transparent, #04030bc9);
   transition: opacity 0.2s;
 }
-.idle .controls {
+.idle .controls:not(:has(:focus-visible)) {
   opacity: 0;
   pointer-events: none;
 }
@@ -639,6 +657,80 @@ video::cue {
   margin: 0;
   color: var(--muted);
   font-size: 13px;
+}
+.player-settings {
+  padding: 11px 16px;
+  border-top: 1px solid var(--line);
+}
+.player-settings summary {
+  width: fit-content;
+  font-weight: 550;
+}
+.player-settings summary:hover,
+#driftActive {
+  color: var(--accent);
+}
+#driftActive {
+  margin-left: 8px;
+  font-size: 12px;
+}
+.player-settings p {
+  margin-top: 10px;
+  font-size: 13px;
+}
+#driftForm,
+.caption-options {
+  margin-top: 12px;
+}
+.sync-points,
+.caption-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 216px), 1fr));
+  gap: 12px;
+}
+.sync-points {
+  margin: 12px 0;
+}
+.sync-points fieldset {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  margin: 0;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+}
+.sync-points legend {
+  padding: 0 4px;
+  font-weight: 550;
+}
+.sync-time {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.player-settings :is(input, select) {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  background: var(--bg);
+}
+.sync-time input {
+  flex: 1 1 104px;
+  width: auto;
+}
+.sync-time button {
+  height: auto;
+  padding: 6px 9px;
+}
+.caption-options label {
+  display: grid;
+  gap: 6px;
+}
+.player-settings kbd {
+  color: var(--text);
+  font-weight: 600;
 }
 .results {
   display: flex;
@@ -1107,6 +1199,7 @@ ol {
 @media (max-width: 800px), (pointer: coarse) {
   .field input,
   dialog input,
+  .player-settings input,
   select {
     font-size: 16px;
   }
