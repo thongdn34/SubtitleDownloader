@@ -57,19 +57,7 @@ jobs:
         if: runner.os == 'Linux'
         run: npx --yes "wrangler@$WRANGLER_VERSION" deploy --config cloudflare/rate-limiter.jsonc --dry-run --outdir "$RUNNER_TEMP/rate-limiter"
       - name: Smoke test the built Pages site and rate limiter in Chrome
-        shell: bash
-        env:
-          SUBFRAME_HOSTED_TEST_URL: http://127.0.0.1:8788
-        run: |
-          npx --yes "wrangler@$WRANGLER_VERSION" pages dev --config wrangler.jsonc --config cloudflare/rate-limiter.jsonc --ip 127.0.0.1 --port 8788 > "$RUNNER_TEMP/pages-preview.log" 2>&1 &
-          preview_pid=$!
-          trap 'kill "$preview_pid" 2>/dev/null || true' EXIT
-          if ! curl --fail --silent --retry 20 --retry-delay 1 --retry-connrefused --output /dev/null "$SUBFRAME_HOSTED_TEST_URL/"; then
-            cat "$RUNNER_TEMP/pages-preview.log"
-            exit 1
-          fi
-          uv run --no-project --with pytest --with playwright python -m pytest -q tests/hosted_smoke.py
-          uv run --no-project --with-requirements requirements.txt --with playwright python scripts/hosted_baseline.py --origin "$SUBFRAME_HOSTED_TEST_URL" --runs 1
+        run: uv run --no-project python scripts/verify_hosted.py
       - name: Save the Pages site for deployment
         if: runner.os == 'Linux' && github.event_name == 'push'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
