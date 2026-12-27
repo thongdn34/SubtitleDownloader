@@ -46,7 +46,8 @@ def player(command, directory, home, log_path, *, portable=False):
     env = {**os.environ, "LOCALAPPDATA": str(home)}
     env.pop("IMAGEIO_FFMPEG_EXE", None)
     if portable:
-        env["PATH"] = str(Path(env["SystemRoot"]) / "System32")
+        # os.environ handles Windows' case-insensitive keys. Its dict copy does not.
+        env["PATH"] = str(Path(os.environ["SystemRoot"]) / "System32")
     with log_path.open("wb") as log:
         process = subprocess.Popen(command, cwd=directory, env=env, stdout=log, stderr=log)
         try:
