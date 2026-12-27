@@ -23,7 +23,6 @@ from flask import (
     request,
     send_file,
 )
-from imageio_ffmpeg import get_ffmpeg_exe
 from waitress import serve
 
 import provider
@@ -33,6 +32,8 @@ from stremio import Stream
 from subtitle_downloader import CONFIG_FILE, VIDEO_EXTENSIONS, calculate_hash
 
 app = Flask(__name__)
+APP_DIR = Path(__file__).resolve().parent
+PORTABLE_VERSION = APP_DIR / "VERSION"
 app.config["MAX_CONTENT_LENGTH"] = provider.MAX_SUBTITLE
 app.config["OFFLINE_QUOTA"] = DEFAULT_QUOTA
 app.config["OFFLINE_DIR"] = (
@@ -317,8 +318,20 @@ def ffmpeg_input(identifier):
     return ["-protocol_whitelist", "file,pipe", "-i", str(source)]
 
 
-def ffmpeg(*args):
-    return [get_ffmpeg_exe(), "-nostdin", "-hide_banner", *args]
+def ffmpeg_executable():
+    if PORTABLE_VERSION.is_file():
+        path = Path(os.environ.get("IMAGEIO_FFMPEG_EXE") or APP_DIR.parent / "ffmpeg.exe")
+        if path.is_absolute() and path.is_file():
+            return str(path)
+        raise Problem(
+            "Put ffmpeg.exe next to Start Subframe.bat, then try compatibility mode again.", 503
+        )
+    from imageio_ffmpeg import get_ffmpeg_exe
+
+    try:
+        return get_ffmpeg_exe()
+    except RuntimeError:
+        raise Problem("Could not find FFmpeg. Check the local installation.", 503) from None
 
 
 @app.get("/duration/<identifier>")
@@ -329,7 +342,8 @@ def duration(identifier):
     try:
         # FFmpeg exits nonzero when asked for metadata without an output file.
         probe = subprocess.run(
-            ffmpeg(*source), capture_output=True, timeout=25, check=False
+            [ffmpeg_executable(), "-nostdin", "-hide_banner", *source],
+            capture_output=True, timeout=25, check=False,
         )
     except subprocess.TimeoutExpired:
         raise Problem("Video still buffering. Try compatibility mode again shortly.")
@@ -351,6 +365,7 @@ def compatible(identifier):
     revision = request.args.get("revision", 0, type=int)
     if not math.isfinite(start) or start < 0:
         abort(400)
+    executable = ffmpeg_executable()
     if request.method == "HEAD":
         return Response(mimetype="video/mp4")
 
@@ -386,7 +401,10 @@ def compatible(identifier):
             release()
 
     def encode():
-        command = ffmpeg(
+        command = [
+            executable,
+            "-nostdin",
+            "-hide_banner",
             "-loglevel",
             "error",
             "-ss",
@@ -417,7 +435,7 @@ def compatible(identifier):
             "-f",
             "mp4",
             "pipe:1",
-        )
+        ]
         with transcode_lock:
             if transcode.cancelled:
                 return
@@ -491,7 +509,13 @@ def already_running(url):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", default=8765, type=int)
-    parser.add_argument("--open", action="store_true")
+    parser.add_argument("--open", action=argparse.BooleanOptionalAction, default=False)
+    version = (
+        PORTABLE_VERSION.read_text(encoding="utf-8").strip()
+        if PORTABLE_VERSION.is_file()
+        else "source checkout"
+    )
+    parser.add_argument("--version", action="version", version=f"Subframe {version}")
     parser.add_argument("--offline-quota-gib", type=int, default=DEFAULT_QUOTA // GIB)
     args = parser.parse_args()
     if args.offline_quota_gib <= 0:

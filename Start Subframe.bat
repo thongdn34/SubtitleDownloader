@@ -3,7 +3,7 @@ cd /d "%~dp0"
 if not exist ".venv\Scripts\python.exe" (
     python -m venv .venv || goto error
 )
-".venv\Scripts\python.exe" -c "from pathlib import Path; import app; raise SystemExit(Path('.venv/subframe-requirements.txt').read_bytes() != Path('requirements.txt').read_bytes())" >nul 2>&1
+".venv\Scripts\python.exe" -c "from pathlib import Path; import app, imageio_ffmpeg; raise SystemExit(Path('.venv/subframe-requirements.txt').read_bytes() != Path('requirements.txt').read_bytes())" >nul 2>&1
 if errorlevel 1 (
     ".venv\Scripts\python.exe" -m pip install -r requirements.txt || goto error
     copy /y "requirements.txt" ".venv\subframe-requirements.txt" >nul || goto error

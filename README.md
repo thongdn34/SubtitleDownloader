@@ -27,6 +27,10 @@ After building, run `npx wrangler@4 pages dev --config wrangler.jsonc --config c
 
 ## Start on Windows
 
+For Windows 11 x64, download the portable beta ZIP from [GitHub Releases](https://github.com/thongdn34/SubtitleDownloader/releases), extract it, and double-click **Start Subframe.bat**. The ZIP includes Python. Use the upgrade guide to keep your existing library when switching from a source install or an older beta. [Portable beta and upgrade guide](docs/windows-beta.md)
+
+### Run from source
+
 Install Python 3.12, then double-click **Start Subframe.bat**. The launcher creates a virtual environment if needed, installs or refreshes dependencies when the requirements change, and opens [Subframe](http://127.0.0.1:8765/). Keep the server running while you use the page. Press Ctrl+C in its terminal to stop it.
 
 For manual setup, run these commands in PowerShell in the project directory.
@@ -89,6 +93,8 @@ Subframe accepts local HTTP links of the form `http://127.0.0.1:11470/<40-charac
 Subframe relays video through your computer and only saves a stream copy when you select **Save offline**. Stremio handles its own network activity and cache. When you search, Subframe reads up to 64 KiB at each end of the stream to calculate the OpenSubtitles movie hash and falls back to the detected title. Editing the title searches directly by that title. The stream URL and Stremio info hash stay out of OpenSubtitles requests.
 
 ## Playback and privacy
+
+The portable beta needs a separate FFmpeg executable for compatibility playback. [FFmpeg setup](docs/windows-beta.md#start-the-player)
 
 - The movie stays on this computer. Browse and drag-and-drop use a browser file URL. Pasted paths use a local stream with byte-range seeking.
 - MP4, MKV, AVI, MOV, WMV, WebM and M4V are accepted. Codec support depends on the browser. For unsupported files, paste the full path so Subframe can automatically try FFmpeg. If audio is missing, select **Local playback** and choose compatibility mode. FFmpeg uses local CPU to stream H.264/AAC at up to 720p. The desktop app allows two concurrent FFmpeg operations and reserves separate capacity for their Stremio reads.

@@ -5,7 +5,8 @@
 | Edition | Release target | Verification |
 | --- | --- | --- |
 | Hosted player | Current stable Google Chrome on Windows 11 x64 and macOS on Apple silicon. Use a regular browser profile for offline storage. | Chrome smoke tests run against the built Pages site on Ubuntu. The January reference run used Chrome on macOS arm64. |
-| Desktop player | Windows 11 x64, Python 3.12, current stable Google Chrome, and the bundled FFmpeg. | The Windows Server 2025 CI job checks the same x64 Python and browser stack, the real Waitress server, FFmpeg, and offline resume. macOS arm64 is a development test environment for the desktop server. |
+| Desktop player from source | Windows 11 x64, Python 3.12, current stable Google Chrome, and the bundled FFmpeg. | The Windows Server 2025 CI job checks the same x64 Python and browser stack, the real Waitress server, FFmpeg, and offline resume. macOS arm64 is a development test environment for the desktop server. |
+| Portable desktop beta | Windows 11 x64, current stable Google Chrome, and embedded Python 3.14. Compatibility playback uses a separately supplied FFmpeg. | The portable workflow tests the extracted archive and a source-to-portable upgrade on Windows Server 2025. Test the candidate on clean Windows 11 before publishing. |
 | Command line | Python 3.12 on Windows x64 for the batch downloader. | The CLI suite checks runtime credentials, matching, and download behavior through provider fixtures. |
 
 Edge, Firefox, Safari, mobile browsers, and other desktop platforms are best-effort environments. The Windows runner checks the application stack on Windows Server. Use a clean Windows 11 machine to check the launcher when publishing a desktop release.
@@ -48,6 +49,16 @@ uv run --python 3.12 --no-project --with-requirements requirements.txt python -c
 For the vendored Three.js audit, use a temporary npm project with the exact `three` version in `static/vendor`, run `npm install --package-lock-only --ignore-scripts`, and run `npm audit --omit=dev` there. Python and npm reports reflect the advisory data available at the time of the review.
 
 Use the default environment to inventory the wheel’s bundled FFmpeg. To compare with a newer trusted system build, set `IMAGEIO_FFMPEG_EXE` to the full executable path and rerun the Waitress and compatibility tests. Record which build each run used.
+
+## Build a portable Windows beta
+
+Use uv and Git from the repository root. The build downloads the pinned Windows x64 embeddable runtime and checks its SHA-256. It resolves Windows wheels from `requirements.txt`, records their versions and hashes in `app/requirements.lock`, and packages the app and its static assets. uv can assemble the ZIP on macOS or Linux. To run it, use Windows x64.
+
+~~~sh
+uv run --python 3.12 --no-project python scripts/build_windows_portable.py 0.1.0-beta.1
+~~~
+
+The ZIP and its checksum are written to `artifacts/windows/`. Once the Windows checks pass for a release commit, push an annotated tag such as `desktop-v0.1.0-beta.1` for that commit. The **Windows portable beta** workflow uses the tag to name the archive and creates a draft GitHub prerelease after the artifact smoke tests pass. Complete the clean Windows 11 and upgrade checks before publishing the draft. Increment the beta version for each new candidate. [Portable beta release checks](windows-beta.md#check-a-release-candidate)
 
 ## Pages rollback drill
 

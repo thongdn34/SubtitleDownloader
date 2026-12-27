@@ -1,0 +1,81 @@
+name: Windows portable beta
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    tags: ['desktop-v*-beta.*']
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Build and smoke test the portable ZIP
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check out the February upgrade baseline
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: 204eeedbe4628af2334bff3e5c41f8a43e6c25c6
+          path: upgrade-source
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          python-version: '3.12'
+          enable-cache: false
+      - name: Build the ZIP and checksum
+        shell: pwsh
+        run: |
+          $version = "0.0.0-beta.$env:GITHUB_RUN_NUMBER"
+          if ($env:GITHUB_REF_TYPE -eq "tag") {
+            $version = $env:GITHUB_REF_NAME.Substring("desktop-v".Length)
+          }
+          uv run --no-project python scripts/build_windows_portable.py $version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "SUBFRAME_PORTABLE_ZIP=artifacts/windows/Subframe-$version-windows-x64.zip" >> $env:GITHUB_ENV
+      - name: Test first launch and upgrade using the extracted ZIP
+        env:
+          SUBFRAME_UPGRADE_SOURCE: upgrade-source
+        run: >-
+          uv run --no-project --with-requirements requirements.txt --with pytest --with playwright
+          python -m pytest -q tests/portable_smoke.py
+      - name: Upload the portable release files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: windows-portable
+          path: |
+            artifacts/windows/*.zip
+            artifacts/windows/*.zip.sha256
+          if-no-files-found: error
+          compression-level: 0
+
+  release:
+    name: Create a draft Windows prerelease
+    if: github.ref_type == 'tag'
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: windows-portable
+          path: release
+      - name: Attach the tested ZIP to a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          version="${GITHUB_REF_NAME#desktop-v}"
+          archive="release/Subframe-$version-windows-x64.zip"
+          guide="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/windows-beta.md"
+          gh release create "$GITHUB_REF_NAME" "$archive" "$archive.sha256" \
+            --verify-tag --draft --prerelease --title "Subframe $version for Windows x64" \
+            --notes "Portable beta for Windows 11 x64. See the [launch and upgrade guide]($guide)."
