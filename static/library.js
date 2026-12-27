@@ -47,14 +47,23 @@ const samples = [
   },
 }));
 
-// Movie, caption and file data are read separately. History cursors only read
-// enough thumbnails for the current page.
+// Keep the v2 stores and movie file keys readable by the Windows beta.
 const stores = ["movies", "files", "captions"];
 const pageSize = 8;
 const sampleCache = "subframe-samples-v1";
+const thumbnailMigrationKey = ["thumbnail-migration"];
 let db, current, temporary, lastCaption, lastWrite, captured, failed;
+let thumbnailMigration;
 const memory = new Map();
 const video = $("video");
+
+export function thumbnailKey(id) {
+  return ["thumbnail", id];
+}
+
+function inlineThumbnail(value) {
+  return typeof value === "string" && value.startsWith("data:image/");
+}
 
 function indexed(entry) {
   const { caption, saveState, saving, offlineNotice, ...data } = entry;
@@ -83,6 +92,38 @@ function transaction(names, update) {
       reject(error);
     }
   });
+}
+
+async function migrateLegacyThumbnails() {
+  if (await read("files", thumbnailMigrationKey)) return;
+  let after;
+  let done = false;
+  // Limit each transaction so playback and offline saves in other tabs can write between batches.
+  while (!done) {
+    await transaction(["movies", "files"], (tx) => {
+      const files = tx.objectStore("files");
+      const range = after === undefined ? null : IDBKeyRange.lowerBound(after, true);
+      const request = tx.objectStore("movies").openCursor(range);
+      let remaining = 32;
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) {
+          files.put(true, thumbnailMigrationKey);
+          done = true;
+          return;
+        }
+        const entry = cursor.value;
+        if (inlineThumbnail(entry.thumb)) {
+          files.put(entry.thumb, thumbnailKey(cursor.primaryKey));
+          delete entry.thumb;
+          entry.hasThumbnail = true;
+          cursor.update(entry);
+        }
+        after = cursor.primaryKey;
+        if (--remaining) cursor.continue();
+      };
+    });
+  }
 }
 
 export async function initLibrary() {
@@ -239,7 +280,7 @@ export function watch(entry, file) {
   current = entry;
   lastWrite = 0;
   failed = "";
-  captured = !!entry?.thumb;
+  captured = !!(entry?.thumb || entry?.hasThumbnail);
   availability(current);
   if (!entry) return;
   entry.updated = Date.now();
@@ -249,8 +290,9 @@ export function watch(entry, file) {
 
 function writeMovie(entry, { patch, file, caption } = {}) {
   const snapshot = indexed(entry);
+  const thumb = !patch && inlineThumbnail(snapshot.thumb) ? snapshot.thumb : undefined;
   const names = ["movies"];
-  if (file !== undefined) names.push("files");
+  if (file !== undefined || thumb) names.push("files");
   if (caption !== undefined) names.push("captions");
   return transaction(names, (tx) => {
     const movies = tx.objectStore("movies");
@@ -264,10 +306,17 @@ function writeMovie(entry, { patch, file, caption } = {}) {
         // Playback checkpoints from another tab must preserve explicit settings and copy changes.
         if (existing) {
           for (const key of ["cached", "copyBytes", "copyMissing", "saveInterrupted", "key", "job", "subtitleMatch"]) next[key] = existing[key];
+          if (existing.hasThumbnail) next.hasThumbnail = true;
+          if (existing.thumb && !next.thumb) next.thumb = existing.thumb;
         }
+      }
+      if (thumb) {
+        next.hasThumbnail = true;
+        delete next.thumb;
       }
       movies.put(indexed(next), entry.id);
     };
+    if (thumb) tx.objectStore("files").put(thumb, thumbnailKey(entry.id));
     if (file !== undefined) {
       const files = tx.objectStore("files");
       if (file) files.put(file, entry.id);
@@ -278,6 +327,11 @@ function writeMovie(entry, { patch, file, caption } = {}) {
       const captions = tx.objectStore("captions");
       if (caption) captions.put(caption, entry.id);
       else captions.delete(entry.id);
+    }
+  }).then(() => {
+    if (thumb && entry.thumb === thumb) {
+      entry.hasThumbnail = true;
+      delete entry.thumb;
     }
   });
 }
@@ -415,6 +469,7 @@ document.addEventListener("visibilitychange", () => {
 export async function forget(entry) {
   if (db) await transaction(stores, (tx) => {
     for (const store of stores) tx.objectStore(store).delete(entry.id);
+    tx.objectStore("files").delete(thumbnailKey(entry.id));
   });
   memory.delete(entry.id);
   if (temporary?.id === entry.id) temporary = undefined;
@@ -422,45 +477,58 @@ export async function forget(entry) {
 }
 
 let offline = false;
-let showSamples = false;
 let list = false;
-let pages = [null];
-let nextPage;
+let pageIndex = 0;
+let pageCount = 0;
 let renderRequest = 0;
 
-function historyPage(before) {
-  if (!db) {
-    const all = [...memory.values()].sort((a, b) => b.updated - a.updated);
-    return Promise.resolve({ count: all.length, entries: offline ? all.filter(offlineReady) : all });
-  }
+async function historyEntries() {
+  if (!db) return [...memory.values()];
+  thumbnailMigration ||= migrateLegacyThumbnails().catch(() => {});
+  await thumbnailMigration;
+  if (!db) return [...memory.values()];
   return new Promise((resolve, reject) => {
-    const movies = db.transaction("movies").objectStore("movies");
-    const total = movies.count();
-    const index = movies.index(offline ? "offline" : "recent");
-    const cursor = index.openCursor(before ? IDBKeyRange.upperBound(before, true) : null, "prev");
-    const entries = [];
-    let last;
-    cursor.onsuccess = () => {
-      const row = cursor.result;
-      if (!row || entries.length === pageSize) {
-        resolve({ count: total.result, entries, next: row ? last : undefined });
-        return;
-      }
-      entries.push(row.value);
-      last = row.key;
-      row.continue();
-    };
-    cursor.onerror = total.onerror = ({ target }) => reject(target.error);
+    const request = db.transaction("movies").objectStore("movies").getAll();
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
   });
 }
 
-async function sampleRows() {
-  const cache = hosted && await globalThis.caches?.open(sampleCache).catch(() => null);
-  return Promise.all(samples.map(async (sample) => {
-    const watched = db ? await read("movies", sample.id) : memory.get(sample.id);
-    const item = { ...sample, ...watched };
-    if (hosted) item.cached = !!await cache?.match(samplePath(sample.id));
-    return { item, watched: !!watched };
+function movieSource(entry) {
+  if (entry.sample) return "sample";
+  if (entry.link || entry.kind === "stream") return "stream";
+  if (entry.path || entry.kind === "path") return "path";
+  return "file";
+}
+
+function titleText(value) {
+  return value.normalize("NFD").replace(/\p{Mark}/gu, "").toLocaleLowerCase();
+}
+
+const compareTitles = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" }).compare;
+
+async function markCachedSamples(entries) {
+  if (!hosted || !entries.some((entry) => entry.sample)) return;
+  try {
+    const cache = await globalThis.caches?.open(sampleCache);
+    const keys = await cache?.keys() || [];
+    const saved = new Set(keys.map((request) => new URL(request.url).pathname));
+    for (const entry of entries) {
+      if (entry.sample) entry.cached = saved.has(samplePath(entry.id));
+    }
+  } catch {}
+}
+
+async function pageThumbnails(entries) {
+  if (!db || !entries.some((entry) => !entry.thumb && entry.hasThumbnail)) return [];
+  const files = db.transaction("files").objectStore("files");
+  return Promise.all(entries.map((entry) => {
+    if (entry.thumb || !entry.hasThumbnail) return undefined;
+    return new Promise((resolve) => {
+      const request = files.get(thumbnailKey(entry.id));
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => resolve(undefined);
+    });
   }));
 }
 
@@ -483,12 +551,12 @@ async function storageSummary() {
   return labels.join(" · ");
 }
 
-function drawTile(item, watched) {
+function drawTile(item, watched, thumb) {
   const node = $("tile").content.cloneNode(true);
   const link = node.querySelector("a");
   link.dataset.route = "";
   link.href = "/player?id=" + encodeURIComponent(item.id);
-  link.querySelector("img").src = item.thumb || "/static/sunset.webp";
+  link.querySelector("img").src = item.thumb || thumb || "/static/sunset.webp";
   link.querySelector("h3").textContent = item.title;
   link.querySelector(".runtime").textContent = item.duration ? clock(item.duration) : "Play";
   const progress = link.querySelector("progress");
@@ -497,7 +565,8 @@ function drawTile(item, watched) {
   const saved = offlineReady(item);
   const type = item.sample ? "Sample" : item.link ? "Stremio" : "Local file";
   const detail = item.position && item.duration ? clock(item.duration - item.position) + " left" : type;
-  const status = item.job ? "Saving" : saved ? "Offline" : item.link ? "Stream" : item.sample ? "Online" : "Reopen file";
+  const status = item.job ? "Saving" : saved ? "Offline" : item.copyMissing ? "Offline copy missing" :
+    item.link ? "Stream" : item.sample ? "Online" : "Reopen file";
   const bytes = item.key ? item.size : item.copyBytes;
   link.querySelector("small").textContent = [status, detail, bytes && formatSize(bytes)].filter(Boolean).join(" · ");
   if (!saved) link.querySelector(".caption use").setAttribute("href", "/static/icons.svg#radio");
@@ -525,64 +594,80 @@ function drawTile(item, watched) {
 export async function renderLibrary() {
   if ($("homePage").hidden) return;
   const request = ++renderRequest;
-  let page, items;
-  try {
-    page = await historyPage(pages.at(-1));
-    if (request !== renderRequest) return;
-    if (!page.entries.length && pages.length > 1) {
-      pages.pop();
-      return renderLibrary();
-    }
-    items = page.count && !showSamples
-      ? page.entries.map((item) => ({ item, watched: true }))
-      : await sampleRows();
-  } catch {
-    page = { count: 0, entries: [] };
-    items = samples.map((item) => ({ item, watched: false }));
-  }
+  const source = $("librarySource").value;
+  const byTitle = $("librarySort").value === "title";
+  const terms = titleText($("librarySearch").value).trim().split(/\s+/).filter(Boolean);
+  const history = await historyEntries().catch(() => []);
   if (request !== renderRequest || $("homePage").hidden) return;
-  if (!page.count) {
-    offline = showSamples = false;
-    $("offlineOnly").setAttribute("aria-pressed", "false");
+  const watched = new Map(history.map((entry) => [entry.id, entry]));
+  const sampleView = source === "sample" || (source === "all" && !history.length);
+  let entries = sampleView ? samples.map((sample) => ({ ...sample, ...watched.get(sample.id) })) : history;
+  if (source !== "all" && !sampleView) entries = entries.filter((entry) => movieSource(entry) === source);
+  if (terms.length) {
+    entries = entries.filter((entry) => {
+      const title = titleText(entry.title || "");
+      return terms.every((term) => title.includes(term));
+    });
   }
-  const history = page.count && !showSamples;
-  nextPage = page.next;
+  await markCachedSamples(entries);
+  if (request !== renderRequest || $("homePage").hidden) return;
+  if (offline) entries = entries.filter(offlineReady);
+  entries.sort((a, b) =>
+    (byTitle && compareTitles(a.title, b.title)) || (b.updated || 0) - (a.updated || 0));
+  const count = Math.ceil(entries.length / pageSize);
+  const index = Math.min(pageIndex, Math.max(0, count - 1));
+  const visible = entries.slice(index * pageSize, (index + 1) * pageSize);
+  const thumbnails = await pageThumbnails(visible).catch(() => []);
+  if (request !== renderRequest || $("homePage").hidden) return;
+  pageCount = count;
+  pageIndex = index;
   const grid = $("moviesGrid");
   grid.classList.toggle("as-list", list);
-  grid.replaceChildren(...items.map(({ item, watched }) => drawTile(item, watched)));
-  $("libraryTitle").textContent = history ? "Continue watching" : "Sample movies";
-  $("library").querySelector("h2 use").setAttribute("href", "/static/icons.svg#" + (history ? "history" : "clapperboard"));
-  $("sampleToggle").hidden = !page.count;
-  $("sampleToggle").textContent = showSamples ? "History" : "Samples";
-  $("offlineOnly").hidden = !history;
-  $("expandHistory").hidden = !history || !nextPage;
-  $("previousHistory").hidden = !history || pages.length <= 1;
-  $("noOffline").hidden = !!items.length;
-  $("offlineUsage").hidden = !history || !offline;
-  if (history && offline) {
+  grid.replaceChildren(...visible.map((entry, i) => drawTile(entry, watched.has(entry.id), thumbnails[i])));
+  $("libraryTitle").textContent = sampleView ? "Sample movies" : "Continue watching";
+  $("sampleToggle").hidden = !history.length;
+  $("sampleToggle").textContent = sampleView ? "History" : "Samples";
+  $("offlineOnly").hidden = !history.length && !offline;
+  $("library").querySelector("h2 use").setAttribute("href", "/static/icons.svg#" + (sampleView ? "clapperboard" : "history"));
+  $("expandHistory").hidden = pageIndex + 1 >= pageCount;
+  $("previousHistory").hidden = pageIndex === 0;
+  $("pagePosition").hidden = pageCount < 2;
+  if (pageCount > 1) $("pagePosition").textContent = `Page ${pageIndex + 1} of ${pageCount}`;
+  $("noOffline").hidden = !!visible.length;
+  $("noOffline").textContent = offline && source === "all" && !terms.length
+    ? "No offline movies yet. Choose Save offline in Player."
+    : offline ? "No offline movies match your filters." : "No movies match your filters.";
+  $("offlineUsage").hidden = !offline;
+  if (offline) {
     const usage = await storageSummary();
     if (request === renderRequest) $("offlineUsage").textContent = usage;
   }
 }
 
-$("sampleToggle").onclick = () => {
-  showSamples = !showSamples;
-  pages = [null];
+function resetPage() {
+  pageIndex = 0;
   renderLibrary();
+}
+
+$("librarySearch").oninput = resetPage;
+$("librarySource").onchange = $("librarySort").onchange = resetPage;
+$("sampleToggle").onclick = () => {
+  $("librarySource").value = $("librarySource").value === "sample" ? "all" : "sample";
+  resetPage();
 };
 $("offlineOnly").onclick = () => {
   offline = !offline;
-  pages = [null];
   $("offlineOnly").setAttribute("aria-pressed", offline);
-  renderLibrary();
+  resetPage();
 };
 $("expandHistory").onclick = () => {
-  if (!nextPage) return;
-  pages.push(nextPage);
+  if (pageIndex + 1 >= pageCount) return;
+  pageIndex++;
   renderLibrary();
 };
 $("previousHistory").onclick = () => {
-  if (pages.length > 1) pages.pop();
+  if (!pageIndex) return;
+  pageIndex--;
   renderLibrary();
 };
 $("gridView").onclick = $("listView").onclick = (event) => {

@@ -210,7 +210,8 @@ def test_resume_local_caption_and_remove_history(page, browse):
             request.onsuccess = () => resolve(request.result);
           });
           return new Promise(resolve => {
-            const request = db.transaction('files').objectStore('files').count();
+            const id = new URLSearchParams(location.search).get('id');
+            const request = db.transaction('files').objectStore('files').count(id);
             request.onsuccess = () => { db.close(); resolve(request.result); };
           });
         }""") == 0
@@ -345,6 +346,47 @@ def test_subtitle_matching_preferences_and_overrides_survive_reload(page):
     playwright.expect(page.locator(".result")).to_have_count(1)
     assert sent[2]["language"] == "en" and "languages" not in sent[2]
     assert "match" not in sent[2] and len(sent[2]["hash"]) == 16
+
+
+def test_library_filters_a_thousand_items_and_reads_only_page_thumbnails(page):
+    page.evaluate("""async () => {
+      const db = await new Promise(resolve => {
+        const request = indexedDB.open('subframe');
+        request.onsuccess = () => resolve(request.result);
+      });
+      await new Promise(resolve => {
+        const tx = db.transaction(['movies', 'files'], 'readwrite');
+        const movies = tx.objectStore('movies');
+        const files = tx.objectStore('files');
+        for (let i = 0; i < 1000; i++) {
+          const id = String(i).padStart(4, '0');
+          movies.put({id, title: 'Épisode ' + i, updated: i, kind: i % 2 ? 'stream' : 'file',
+                      source: id, hasThumbnail: true}, id);
+          files.put('data:image/png;base64,AA==', ['thumbnail', id]);
+        }
+        tx.oncomplete = resolve;
+      });
+      db.close();
+      window.thumbnailReads = [];
+      const get = IDBObjectStore.prototype.get;
+      IDBObjectStore.prototype.get = function(key) {
+        if (this.name === 'files' && Array.isArray(key) && key[0] === 'thumbnail') window.thumbnailReads.push(key[1]);
+        return get.call(this, key);
+      };
+    }""")
+    page.select_option("#librarySort", "title")
+    rows = page.locator(".movie-card h3")
+    playwright.expect(rows).to_have_count(8)
+    playwright.expect(rows.first).to_have_text("Épisode 0")
+    playwright.expect(page.locator("#pagePosition")).to_have_text("Page 1 of 125")
+    assert page.evaluate("window.thumbnailReads") == [f"{i:04}" for i in range(8)]
+    page.click("#expandHistory")
+    playwright.expect(rows.first).to_have_text("Épisode 8")
+    assert page.evaluate("window.thumbnailReads").count("0015") == 1
+    page.select_option("#librarySource", "stream")
+    page.fill("#librarySearch", "episode 999")
+    playwright.expect(rows).to_have_count(1)
+    playwright.expect(rows.first).to_have_text("Épisode 999")
 
 
 def test_export_adjusted_srt_from_a_local_caption(page):

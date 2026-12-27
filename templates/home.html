@@ -25,18 +25,32 @@
         </div>
       </div>
     </div>
+    <div class="library-filters" role="group" aria-label="Filter watch history">
+      <label>Search titles<input id="librarySearch" type="search" maxlength="160" autocomplete="off"></label>
+      <label>Source<select id="librarySource">
+        <option value="all">All sources</option>
+        <option value="file">Browsed or dropped</option>
+        {% if not hosted %}<option value="path">Local path</option><option value="stream">Stremio</option>{% endif %}
+        <option value="sample">Samples</option>
+      </select></label>
+      <label>Sort<select id="librarySort">
+        <option value="recent">Most recent</option>
+        <option value="title">Title</option>
+      </select></label>
+    </div>
     <div id="moviesGrid" class="movies-grid"></div>
     <p id="noOffline" hidden>No offline movies yet. Choose Save offline in Player.</p>
     <p id="offlineUsage" hidden></p>
     <div class="history-pages" aria-label="Watch history pages">
       <button id="previousHistory" class="outlined" hidden>Previous</button>
+      <span id="pagePosition" role="status" hidden></span>
       <button id="expandHistory" class="outlined" hidden>Next</button>
     </div>
     <template id="tile">
       <article class="movie-card">
         <a>
           <div class="still">
-            <img alt="">
+            <img alt="" loading="lazy" decoding="async">
             <span class="tile-play">{{icon("play")}}</span>
             <span class="runtime"></span>
             <progress max="1" aria-label="Watch progress"></progress>
