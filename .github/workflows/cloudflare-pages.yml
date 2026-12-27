@@ -20,7 +20,11 @@ env:
 jobs:
   check:
     name: Test and build
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -34,18 +38,26 @@ jobs:
           python-version: '3.12'
           enable-cache: false
       - name: Test the local app and browser in Chrome
+        if: runner.os == 'Linux'
+        env:
+          SUBFRAME_REQUIRE_CHROME: '1'
         run: uv run --no-project --with-requirements requirements.txt --with pytest --with playwright python -m pytest -q
       - name: Report the bundled FFmpeg build on Linux
+        if: runner.os == 'Linux'
         run: uv run --no-project --with-requirements requirements.txt python -c 'import imageio_ffmpeg, subprocess; subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-version"], check=True)'
       - name: Test the hosted API and caption parser
+        if: runner.os == 'Linux'
         run: node --test tests/cloudflare.test.mjs
       - name: Build the Pages site
         run: uv run --script cloudflare/build.py
       - name: Compile the Pages Functions
+        if: runner.os == 'Linux'
         run: npx --yes "wrangler@$WRANGLER_VERSION" pages functions build --outdir "$RUNNER_TEMP/pages-functions"
       - name: Compile the rate limiting Worker
+        if: runner.os == 'Linux'
         run: npx --yes "wrangler@$WRANGLER_VERSION" deploy --config cloudflare/rate-limiter.jsonc --dry-run --outdir "$RUNNER_TEMP/rate-limiter"
-      - name: Smoke test the built Pages site and rate limiter
+      - name: Smoke test the built Pages site and rate limiter in Chrome
+        shell: bash
         env:
           SUBFRAME_HOSTED_TEST_URL: http://127.0.0.1:8788
         run: |
@@ -59,7 +71,7 @@ jobs:
           uv run --no-project --with pytest --with playwright python -m pytest -q tests/hosted_smoke.py
           uv run --no-project --with-requirements requirements.txt --with playwright python scripts/hosted_baseline.py --origin "$SUBFRAME_HOSTED_TEST_URL" --runs 1
       - name: Save the Pages site for deployment
-        if: github.event_name == 'push'
+        if: runner.os == 'Linux' && github.event_name == 'push'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: pages-site
@@ -85,6 +97,7 @@ jobs:
           uv run --no-project --with-requirements requirements.txt --with pytest --with playwright python -m pytest -q
           tests/test_stremio.py tests/test_browser.py::test_ten_second_seek_controls
           tests/test_browser.py::test_resume_local_caption_and_remove_history
+          tests/test_browser.py::test_embedded_text_tracks_can_be_selected_and_exported
         env:
           SUBFRAME_REQUIRE_CHROME: '1'
 

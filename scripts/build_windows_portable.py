@@ -19,7 +19,8 @@ APP_FILES = (
     "app.py", "embedded_subtitles.py", "offline.py", "opensubtitles.py", "provider.py", "stremio.py",
     "subtitle_downloader.py", "subtitle_matching.py", "languages.json",
 )
-VERSION_PATTERN = r"\d+\.\d+\.\d+-beta\.\d+"
+VERSION_NUMBER = r"(?:0|[1-9][0-9]*)"
+VERSION_PATTERN = rf"{VERSION_NUMBER}\.{VERSION_NUMBER}\.{VERSION_NUMBER}(?:-beta\.{VERSION_NUMBER})?"
 
 
 def install_python(runtime):
@@ -65,11 +66,11 @@ def copy_app(app):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("version", help="beta version, for example 0.1.0-beta.1")
+    parser.add_argument("version", help="stable or beta version, for example 0.1.0 or 0.1.0-beta.1")
     parser.add_argument("--output", type=Path, default=ROOT / "artifacts" / "windows")
     args = parser.parse_args()
     if not re.fullmatch(VERSION_PATTERN, args.version, re.ASCII):
-        parser.error("use a version such as 0.1.0-beta.1")
+        parser.error("use a version such as 0.1.0 or 0.1.0-beta.1")
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     name = f"Subframe-{args.version}-windows-x64"
@@ -81,7 +82,7 @@ def main():
         install_dependencies(app)
         (app / "VERSION").write_text(args.version + "\n", encoding="ascii")
         shutil.copyfile(ROOT / "scripts" / "windows" / "Start Subframe.bat", package / "Start Subframe.bat")
-        shutil.copyfile(ROOT / "docs" / "windows-beta.md", package / "Windows beta.md")
+        shutil.copyfile(ROOT / "docs" / "windows-beta.md", package / "Windows guide.md")
         archive = Path(shutil.make_archive(str(Path(staging) / name), "zip", staging, name))
         digest = hashlib.sha256(archive.read_bytes()).hexdigest()
         checksum = archive.with_suffix(".zip.sha256")

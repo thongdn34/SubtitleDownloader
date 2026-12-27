@@ -1,4 +1,4 @@
-"""Smoke test the extracted Windows ZIP and a real desktop upgrade."""
+"""Smoke test the extracted Windows ZIP, desktop upgrades and portable rollback."""
 
 import hashlib
 import os
@@ -23,15 +23,23 @@ ORIGIN = "http://127.0.0.1:8765"
 SAMPLE = Path(__file__).resolve().parents[1] / "static" / "samples" / "1851190.mp4"
 STREAM = "http://127.0.0.1:11470/" + "b" * 40 + "/0"
 HEADERS = {"Origin": ORIGIN, "X-Subframe": "1"}
-CAPTION = b"1\n00:00:00,100 --> 00:00:12,000\nSaved across the upgrade\n"
+CAPTION_TEXT = "Saved across versions"
+CAPTION = f"1\n00:00:00,100 --> 00:00:12,000\n{CAPTION_TEXT}\n".encode("ascii")
+SAVED_MOVIES = (
+    ("Upgrade Browser", "Browser storage", "browser.srt"),
+    ("Upgrade Stream", "Saved stream", "stream.srt"),
+)
 
 
 @pytest.fixture
 def package(tmp_path):
-    archive = Path(os.environ["SUBFRAME_PORTABLE_ZIP"]).resolve()
+    return extract_package(os.environ["SUBFRAME_PORTABLE_ZIP"], tmp_path / "Candidate Subframe")
+
+
+def extract_package(zip_path, directory):
+    archive = Path(zip_path).resolve()
     digest = archive.with_suffix(".zip.sha256").read_text(encoding="ascii").split()[0]
     assert hashlib.sha256(archive.read_bytes()).hexdigest() == digest
-    directory = tmp_path / "Extracted Subframe"
     with ZipFile(archive) as bundle:
         bundle.extractall(directory)
     product, = directory.iterdir()
@@ -122,16 +130,41 @@ def expect_playable(page):
     page.wait_for_function("() => document.querySelector('video').readyState >= 2")
 
 
-def save_caption_and_position(page, name):
-    expect_playable(page)
-    page.locator("video").evaluate("(video) => { video.pause(); video.currentTime = 4; }")
-    expect(page.locator("#time")).to_contain_text("0:04 / 0:16")
+def save_caption_and_position(page, name, seconds=4):
+    page.locator("video").evaluate("(video, seconds) => { video.pause(); video.currentTime = seconds; }", seconds)
+    expect(page.locator("#time")).to_contain_text(f"0:{seconds:02d} / 0:16")
     page.set_input_files("#subtitle", {"name": name, "mimeType": "text/plain", "buffer": CAPTION})
     expect(page.locator("#trackName")).to_have_text(name)
     page.locator("#later").click()
     expect(page.locator("#delay")).to_have_text("0.1s")
+
+
+def return_to_library(page):
     page.locator('nav a[href="/home"]').click()
     page.wait_for_url(ORIGIN + "/home")
+
+
+def open_offline_library(page):
+    page.goto(ORIGIN + "/home")
+    expect(page.locator("#libraryTitle")).to_have_text("Continue watching")
+    expect(page.locator(".movie-card a")).to_have_count(len(SAVED_MOVIES))
+    page.locator("#offlineOnly").click()
+    expect(page.locator("#offlineOnly")).to_have_attribute("aria-pressed", "true")
+
+
+def open_saved_movie(page, title, storage, caption, seconds):
+    page.locator(".movie-card a").filter(has_text=title).click()
+    expect(page.locator("#time")).to_contain_text(f"0:{seconds:02d} / 0:16")
+    expect(page.locator("#offlineStatus")).to_contain_text(storage)
+    expect(page.locator("#trackName")).to_have_text(caption)
+    expect(page.locator("#delay")).to_have_text("0.1s")
+    expect(page.locator("#captions")).to_have_attribute("aria-pressed", "true")
+    expect_playable(page)
+    page.wait_for_function(
+        """text => Array.from(document.querySelector('video').textTracks[0]?.activeCues ?? [])
+        .some(cue => cue.text === text)""",
+        arg=CAPTION_TEXT,
+    )
 
 
 def test_fresh_portable_launch(package, tmp_path):
@@ -169,14 +202,22 @@ def test_fresh_portable_launch(package, tmp_path):
         assert video.content[4:8] == b"ftyp"
 
 
-def test_upgrade_preserves_history_captions_and_offline_copies(package, tmp_path):
-    previous = Path(os.environ["SUBFRAME_UPGRADE_SOURCE"]).resolve()
+@pytest.mark.parametrize("previous_portable", [False, True], ids=["source-upgrade", "portable-upgrade-rollback"])
+def test_version_switch_preserves_history_captions_and_offline_copies(package, tmp_path, previous_portable):
+    if previous_portable:
+        previous = extract_package(os.environ["SUBFRAME_PREVIOUS_PORTABLE_ZIP"], tmp_path / "Previous Subframe")
+        previous_command = portable_command("--no-open")
+    else:
+        previous = Path(os.environ["SUBFRAME_UPGRADE_SOURCE"]).resolve()
+        previous_command = [sys.executable, str(previous / "app.py")]
     home = tmp_path / "Local"
     profile = tmp_path / "Existing profile"
     original = tmp_path / "Upgrade Browser.mp4"
     shutil.copyfile(SAMPLE, original)
 
-    with sample_stream(), player([sys.executable, str(previous / "app.py")], previous, home, tmp_path / "previous.log"):
+    with sample_stream(), player(
+        previous_command, previous, home, tmp_path / "previous.log", portable=previous_portable,
+    ):
         with browser_page(profile) as page:
             page.goto(ORIGIN + "/home")
             expect(page.locator(".movie-card a").first).to_be_visible()
@@ -185,7 +226,9 @@ def test_upgrade_preserves_history_captions_and_offline_copies(package, tmp_path
             page.set_input_files("#movies", original)
             page.locator("#saveOffline").click()
             expect(page.locator("#offlineStatus")).to_contain_text("Browser storage")
+            expect_playable(page)
             save_caption_and_position(page, "browser.srt")
+            return_to_library(page)
 
             page.locator("#fromStream").click()
             page.locator("#sourceValue").fill(STREAM)
@@ -194,7 +237,9 @@ def test_upgrade_preserves_history_captions_and_offline_copies(package, tmp_path
             page.once("dialog", lambda dialog: dialog.accept())
             page.locator("#saveOffline").click()
             expect(page.locator("#offlineStatus")).to_contain_text("Saved stream")
+            expect_playable(page)
             save_caption_and_position(page, "stream.srt")
+            return_to_library(page)
 
     original.unlink()
     saved, = (home / "Subframe" / "Offline").iterdir()
@@ -202,25 +247,17 @@ def test_upgrade_preserves_history_captions_and_offline_copies(package, tmp_path
 
     with player(portable_command("--no-open"), package, home, tmp_path / "upgraded.log", portable=True):
         with browser_page(profile) as page:
-            page.goto(ORIGIN + "/home")
-            expect(page.locator("#libraryTitle")).to_have_text("Continue watching")
-            expect(page.locator(".movie-card a")).to_have_count(2)
-            page.locator("#offlineOnly").click()
-            expect(page.locator("#offlineOnly")).to_have_attribute("aria-pressed", "true")
-            for title, caption, storage in (
-                ("Upgrade Browser", "browser.srt", "Browser storage"),
-                ("Upgrade Stream", "stream.srt", "Saved stream"),
-            ):
-                page.locator(".movie-card a").filter(has_text=title).click()
-                expect(page.locator("#time")).to_contain_text("0:04 / 0:16")
-                expect(page.locator("#offlineStatus")).to_contain_text(storage)
-                expect(page.locator("#trackName")).to_have_text(caption)
-                expect(page.locator("#delay")).to_have_text("0.1s")
-                expect(page.locator("#captions")).to_have_attribute("aria-pressed", "true")
-                expect_playable(page)
-                page.wait_for_function(
-                    """() => Array.from(document.querySelector('video').textTracks[0]?.activeCues ?? [])
-                    .some(cue => cue.text === 'Saved across the upgrade')"""
-                )
-                page.locator('nav a[href="/home"]').click()
-                page.wait_for_url(ORIGIN + "/home")
+            open_offline_library(page)
+            for title, storage, caption in SAVED_MOVIES:
+                open_saved_movie(page, title, storage, caption, seconds=4)
+                if previous_portable:
+                    save_caption_and_position(page, f"candidate-{caption}", seconds=7)
+                return_to_library(page)
+
+    if previous_portable:
+        with player(previous_command, previous, home, tmp_path / "rolled-back.log", portable=True):
+            with browser_page(profile) as page:
+                open_offline_library(page)
+                for title, storage, caption in SAVED_MOVIES:
+                    open_saved_movie(page, title, storage, f"candidate-{caption}", seconds=7)
+                    return_to_library(page)

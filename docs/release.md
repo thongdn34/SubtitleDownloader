@@ -4,9 +4,9 @@
 
 | Edition | Release target | Verification |
 | --- | --- | --- |
-| Hosted player | Current stable Google Chrome on Windows 11 x64 and macOS on Apple silicon. Use a regular browser profile for offline storage. | Chrome smoke tests run against the built Pages site on Ubuntu. The January reference run used Chrome on macOS arm64. |
+| Hosted player | Current stable Google Chrome on Windows 11 x64 and macOS on Apple silicon. Use a regular browser profile for offline storage. | The built Pages site runs in Chrome on Windows Server 2025, macOS arm64, and Ubuntu. The checks cover captioned samples, MP4 and WebM playback, offline resume, and the Pages API. |
 | Desktop player from source | Windows 11 x64, Python 3.12, current stable Google Chrome, and the bundled FFmpeg. | The Windows Server 2025 CI job checks the same x64 Python and browser stack, the real Waitress server, FFmpeg, and offline resume. macOS arm64 is a development test environment for the desktop server. |
-| Portable desktop beta | Windows 11 x64, current stable Google Chrome, and embedded Python 3.14. Compatibility playback uses a separately supplied FFmpeg. | The portable workflow tests the extracted archive and a source-to-portable upgrade on Windows Server 2025. Test the candidate on clean Windows 11 before publishing. |
+| Portable desktop | Windows 11 x64, current stable Google Chrome, and embedded Python 3.14. Compatibility playback uses a separately supplied FFmpeg. | The portable workflow checks fresh launch, source and beta upgrades, and rollback to the published beta on Windows Server 2025. Test the candidate on clean Windows 11 before publishing. |
 | Command line | Python 3.12 on Windows x64 for the batch downloader. | The CLI suite checks runtime credentials, matching, and download behavior through provider fixtures. |
 
 Edge, Firefox, Safari, mobile browsers, and other desktop platforms are best-effort environments. The Windows runner checks the application stack on Windows Server. Use a clean Windows 11 machine to check the launcher when publishing a desktop release.
@@ -20,10 +20,10 @@ Edge, Firefox, Safari, mobile browsers, and other desktop platforms are best-eff
 
 ## Release checklist
 
-1. Confirm **Test and build** and **Windows desktop smoke tests** passed for the release commit. Review skipped tests if any. On `main`, the deployment job runs after both jobs pass. [GitHub Actions workflow](../.github/workflows/cloudflare-pages.yml)
+1. Confirm **Test and build** passed on all three runner platforms and **Windows desktop smoke tests** passed for the release commit. Review any skipped tests. On `main`, the deployment job waits for those checks. [GitHub Actions workflow](../.github/workflows/cloudflare-pages.yml)
 2. Audit the resolved dependencies and record the exact FFmpeg version reported on each tested platform. Compare native FFmpeg versions with upstream advisories. The Python package scan covers the wrapper package and its Python dependencies. Review the separate Three.js inventory when changing the vendored file. [FFmpeg security releases](https://ffmpeg.org/security.html)
 3. Run the hosted baseline on a local Pages build. Review first-frame and offline-resume timing against the reference machine. Run the waiting and returning browser paths from the rollback drill after changes to the service worker or IndexedDB schema. [January measurements](january-baseline.md)
-4. For a desktop release, test a clean Windows 11 install and an existing `.venv`. Check that the launcher refreshes updated requirements, that compatibility playback opens a video, and that saved movies and captions reopen. Record the Windows version, browser version, and actual FFmpeg binary version.
+4. For a portable desktop release, complete the tag and draft checks below. For a desktop source release, also check that an existing `.venv` refreshes its requirements, compatibility playback works, and saved movies and captions reopen. Record the Windows, Chrome, and FFmpeg versions tested.
 5. Record the currently serving Pages deployment and the private limiter Worker version from Cloudflare before publishing. After deployment, check the production landing page, the player, and a request without credentials to `/api/search`. That request should return HTTP `401`. Verify a returning browser profile after any service-worker change. [Production player](https://subframe-player.pages.dev/player)
 
 Use the local checks from the repository root. Chrome, Node, and uv need to be available.
@@ -38,6 +38,7 @@ npx --yes wrangler@4.177.0 pages dev --config wrangler.jsonc --config cloudflare
 With Wrangler running, execute the baseline in a second terminal. Search requests in this browser benchmark use fixture responses. The built-site smoke tests exercise the actual Pages Function and limiter separately.
 
 ```sh
+SUBFRAME_HOSTED_TEST_URL=http://127.0.0.1:8788 uv run --python 3.12 --no-project --with pytest --with playwright python -m pytest -q tests/hosted_smoke.py
 uv run --python 3.12 --no-project --with-requirements requirements.txt --with playwright python scripts/hosted_baseline.py --runs 10
 ```
 
@@ -50,15 +51,22 @@ For the vendored Three.js audit, use a temporary npm project with the exact `thr
 
 Use the default environment to inventory the wheel’s bundled FFmpeg. To compare with a newer trusted system build, set `IMAGEIO_FFMPEG_EXE` to the full executable path and rerun the Waitress and compatibility tests. Record which build each run used.
 
-## Build a portable Windows beta
+## Release a portable Windows ZIP
 
 Use uv and Git from the repository root. The build downloads the pinned Windows x64 embeddable runtime and checks its SHA-256. It resolves Windows wheels from `requirements.txt`, records their versions and hashes in `app/requirements.lock`, and packages the app and its static assets. uv can assemble the ZIP on macOS or Linux. To run it, use Windows x64.
 
 ~~~sh
+uv run --python 3.12 --no-project python scripts/build_windows_portable.py 0.1.0
 uv run --python 3.12 --no-project python scripts/build_windows_portable.py 0.1.0-beta.1
 ~~~
 
-The ZIP and its checksum are written to `artifacts/windows/`. Once the Windows checks pass for a release commit, push an annotated tag such as `desktop-v0.1.0-beta.1` for that commit. The **Windows portable beta** workflow uses the tag to name the archive and creates a draft GitHub prerelease after the artifact smoke tests pass. Complete the clean Windows 11 and upgrade checks before publishing the draft. Increment the beta version for each new candidate. [Portable beta release checks](windows-beta.md#check-a-release-candidate)
+The ZIP and its checksum are written to `artifacts/windows/`. Use the **Windows portable** workflow to produce the files for release.
+
+1. Confirm the branch checks and the portable workflow passed for the release commit. Push an annotated `desktop-vMAJOR.MINOR.PATCH` tag for stable, such as `desktop-v0.1.0`, or `desktop-vMAJOR.MINOR.PATCH-beta.N` for beta. Use a new version and tag when a fix requires a new candidate.
+2. Wait for the tagged workflow. It builds the versioned ZIP and checksum, exercises the extracted files, and attaches those same files to a GitHub draft. Beta tags mark the draft as a prerelease. Stable tags create a regular draft release. [Windows portable workflow](../.github/workflows/windows-portable.yml)
+3. Download the draft ZIP and checksum and run fresh launch, upgrade, and rollback on Windows 11 x64. Use the published previous version for upgrade and rollback. Recheck the supported Chrome scenarios on Windows 11 and macOS arm64 when preparing a hosted release, using the built Pages preview. [Portable release checks](windows-beta.md#check-a-release-candidate)
+4. Add release notes with user-visible changes, minimum requirements, installation and compatibility playback setup, and the tested upgrade and rollback versions. Call out any storage changes that affect rollback. Record the checks and their results with the release commit, candidate ZIP SHA-256, Windows and Chrome versions, and the FFmpeg build used for compatibility playback. Link the relevant CI run and the Windows guide.
+5. Publish the draft after all checks pass. Keep it in draft while any release check is pending or failing.
 
 ## Pages rollback drill
 

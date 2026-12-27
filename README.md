@@ -27,7 +27,7 @@ After building, run `npx wrangler@4 pages dev --config wrangler.jsonc --config c
 
 ## Start on Windows
 
-For Windows 11 x64, download the portable beta ZIP from [GitHub Releases](https://github.com/thongdn34/SubtitleDownloader/releases), extract it, and double-click **Start Subframe.bat**. The ZIP includes Python. Use the upgrade guide to keep your existing library when switching from a source install or an older beta. [Portable beta and upgrade guide](docs/windows-beta.md)
+For Windows 11 x64, download a portable ZIP from GitHub Releases, extract it, and double-click **Start Subframe.bat**. The ZIP includes Python. The upgrade guide explains how to keep your existing library when switching versions. [GitHub Releases](https://github.com/thongdn34/SubtitleDownloader/releases) · [Windows launch and upgrade guide](docs/windows-beta.md)
 
 ### Run from source
 
@@ -88,6 +88,8 @@ The theme menu remembers Dark, Light or System. The help bubble answers common q
 **Best match** favors the same video hash, then uses the title, release year, episode and release filename to rank the loaded results. The details under each subtitle show the evidence it matched and flag a different year or episode. Release year helps distinguish remakes while keeping alternate years available. [Matching benchmark](docs/april-matching-benchmark.md)
 
 If a search or preview fails, the results panel shows the recovery action. Update a rejected key, wait for a rate limit or quota to clear, or retry an unavailable service. Use **Load subtitle file** in the panel to continue with a caption file you already have.
+
+Subframe can briefly reuse search metadata when the provider explicitly permits it. Download links, credentials, and failed requests are excluded. [Provider measurements](docs/september-provider.md)
 
 Use **Load subtitle** to open an existing SRT, WebVTT, ASS or SSA file up to 4 MiB. Local preview works offline once dependencies are installed. Preview uses timed text and does not reproduce advanced ASS styling.
 

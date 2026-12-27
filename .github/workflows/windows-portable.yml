@@ -1,11 +1,13 @@
-name: Windows portable beta
+name: Windows portable
 
 on:
   pull_request:
     branches: [main]
   push:
     branches: [main]
-    tags: ['desktop-v*-beta.*']
+    tags:
+      - 'desktop-v[0-9]+.[0-9]+.[0-9]+'
+      - 'desktop-v[0-9]+.[0-9]+.[0-9]+-beta.[0-9]+'
 
 permissions:
   contents: read
@@ -29,6 +31,18 @@ jobs:
         with:
           python-version: '3.12'
           enable-cache: false
+      - name: Download and verify the published portable beta
+        shell: pwsh
+        run: |
+          $base = "https://github.com/thongdn34/SubtitleDownloader/releases/download/desktop-v0.1.0-beta.1"
+          $name = "Subframe-0.1.0-beta.1-windows-x64.zip"
+          $archive = Join-Path $env:RUNNER_TEMP $name
+          Invoke-WebRequest -Uri "$base/$name" -OutFile $archive
+          Invoke-WebRequest -Uri "$base/$name.sha256" -OutFile "$archive.sha256"
+          if ((Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash -ne "b8e32cbc9649a88be6bd57161e745e5c1b6dfae0bce568f505cf5b40925e46cf") {
+            throw "The published portable beta ZIP does not match its pinned SHA-256."
+          }
+          "SUBFRAME_PREVIOUS_PORTABLE_ZIP=$archive" >> $env:GITHUB_ENV
       - name: Build the ZIP and checksum
         shell: pwsh
         run: |
@@ -39,7 +53,7 @@ jobs:
           uv run --no-project python scripts/build_windows_portable.py $version
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "SUBFRAME_PORTABLE_ZIP=artifacts/windows/Subframe-$version-windows-x64.zip" >> $env:GITHUB_ENV
-      - name: Test first launch and upgrade using the extracted ZIP
+      - name: Test fresh launch, upgrade and rollback using the extracted ZIPs
         env:
           SUBFRAME_UPGRADE_SOURCE: upgrade-source
         run: >-
@@ -56,7 +70,7 @@ jobs:
           compression-level: 0
 
   release:
-    name: Create a draft Windows prerelease
+    name: Create a draft Windows release
     if: github.ref_type == 'tag'
     needs: package
     runs-on: ubuntu-24.04
@@ -76,6 +90,12 @@ jobs:
           version="${GITHUB_REF_NAME#desktop-v}"
           archive="release/Subframe-$version-windows-x64.zip"
           guide="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/windows-beta.md"
+          options=()
+          edition="Portable release"
+          if [[ "$version" == *-beta.* ]]; then
+            options+=(--prerelease)
+            edition="Portable beta"
+          fi
           gh release create "$GITHUB_REF_NAME" "$archive" "$archive.sha256" \
-            --verify-tag --draft --prerelease --title "Subframe $version for Windows x64" \
-            --notes "Portable beta for Windows 11 x64. See the [launch and upgrade guide]($guide)."
+            --verify-tag --draft "${options[@]}" --title "Subframe $version for Windows x64" \
+            --notes "$edition for Windows 11 x64. See the [launch, upgrade, and rollback guide]($guide)."
