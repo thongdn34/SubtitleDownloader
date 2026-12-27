@@ -35,6 +35,8 @@ jobs:
           enable-cache: false
       - name: Test the local app and browser in Chrome
         run: uv run --no-project --with-requirements requirements.txt --with pytest --with playwright python -m pytest -q
+      - name: Report the bundled FFmpeg build on Linux
+        run: uv run --no-project --with-requirements requirements.txt python -c 'import imageio_ffmpeg, subprocess; subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-version"], check=True)'
       - name: Test the hosted API and caption parser
         run: node --test tests/cloudflare.test.mjs
       - name: Build the Pages site
@@ -55,6 +57,7 @@ jobs:
             exit 1
           fi
           uv run --no-project --with pytest --with playwright python -m pytest -q tests/hosted_smoke.py
+          uv run --no-project --with-requirements requirements.txt --with playwright python scripts/hosted_baseline.py --origin "$SUBFRAME_HOSTED_TEST_URL" --runs 1
       - name: Save the Pages site for deployment
         if: github.event_name == 'push'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -63,10 +66,32 @@ jobs:
           path: dist/
           if-no-files-found: error
 
+  windows:
+    name: Windows desktop smoke tests
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          python-version: '3.12'
+          enable-cache: false
+      - name: Report the bundled FFmpeg build on Windows
+        run: uv run --no-project --with-requirements requirements.txt python -c 'import imageio_ffmpeg, subprocess; subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-version"], check=True)'
+      - name: Check Waitress, FFmpeg, and offline resume
+        run: >-
+          uv run --no-project --with-requirements requirements.txt --with pytest --with playwright python -m pytest -q
+          tests/test_stremio.py tests/test_browser.py::test_ten_second_seek_controls
+          tests/test_browser.py::test_resume_local_caption_and_remove_history
+        env:
+          SUBFRAME_REQUIRE_CHROME: '1'
+
   deploy:
     name: Deploy to Cloudflare Pages
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: check
+    needs: [check, windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment:

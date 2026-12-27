@@ -1,5 +1,6 @@
 """Optional UI regression tests with Chrome and no external network access."""
 
+import os
 import re
 from pathlib import Path
 from threading import Thread
@@ -28,7 +29,7 @@ def page(tmp_path, monkeypatch):
             try:
                 browser = pw.chromium.launch(channel="chrome")
             except playwright.Error as error:
-                if "not found" in str(error):
+                if "not found" in str(error) and not os.environ.get("SUBFRAME_REQUIRE_CHROME"):
                     pytest.skip("Chrome required for MP4 playback")
                 raise
             tab = browser.new_page(reduced_motion="reduce")

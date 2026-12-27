@@ -27,7 +27,7 @@ After building, run `npx wrangler@4 pages dev --config wrangler.jsonc --config c
 
 ## Start on Windows
 
-Double-click **Start Subframe.bat**. The launcher uses Python (tested with 3.12), creates a virtual environment if needed, installs the dependencies and opens [Subframe](http://127.0.0.1:8765/). Keep the server running while you use the page. Press Ctrl+C in its terminal to stop it.
+Install Python 3.12, then double-click **Start Subframe.bat**. The launcher creates a virtual environment if needed, installs or refreshes dependencies when the requirements change, and opens [Subframe](http://127.0.0.1:8765/). Keep the server running while you use the page. Press Ctrl+C in its terminal to stop it.
 
 For manual setup, run these commands in PowerShell in the project directory.
 
@@ -95,6 +95,8 @@ Subframe relays video through your computer and only saves a stream copy when yo
 - The local server listens only on 127.0.0.1. Run it on a trusted computer and do not expose it through a proxy or tunnel.
 
 ## Tests
+
+See the [support matrix and release runbook](docs/release.md) for the Windows and hosted checks and the Pages rollback procedure. The [January baseline](docs/january-baseline.md) records the reference measurements and dependency review.
 
 The test suite uses sample data and simulated OpenSubtitles responses. It does not use a real API key or download quota. Browser tests run with Playwright and installed Google Chrome. They use a temporary profile and block external browser requests.
 
