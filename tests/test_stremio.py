@@ -205,6 +205,28 @@ def test_offline_operations_do_not_accept_paths(service, tmp_path, monkeypatch):
     assert original.is_file()
 
 
+def test_interrupted_save_is_distinct_from_a_missing_copy_and_can_retry(service, tmp_path, monkeypatch):
+    client, original = service
+    folder = tmp_path / "offline"
+    folder.mkdir()
+    marker = "a" * 48 + ".mkv"
+    partial = folder / (marker + ".part")
+    partial.write_bytes(b"incomplete")
+    monkeypatch.setitem(app.app.config, "OFFLINE_DIR", folder)
+
+    status = post(client, "offline/status", key=marker)
+    assert status.status_code == 404 and status.json["code"] == "offline_interrupted"
+    missing = post(client, "offline/open", key=marker)
+    assert missing.status_code == 404 and missing.json["code"] == "offline_copy_missing"
+    assert client.get("/api/offline/usage").json["partial"] == len(b"incomplete")
+
+    source = post(client, "stream", url=LINK).json["id"]
+    result = post(client, "offline/save", movie=source)
+    saved = wait_for_save(client, result.json["job"], {"saved", "failed"})
+    assert (folder / saved["key"]).read_bytes() == original.read_bytes()
+    assert partial.read_bytes() == b"incomplete"
+
+
 def test_queue_reserves_space_and_cancels_without_leaving_partial_files(tmp_path, monkeypatch):
     manager = offline.OfflineSaves()
     monkeypatch.setattr(app, "offline_saves", manager)

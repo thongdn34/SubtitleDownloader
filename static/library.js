@@ -57,7 +57,7 @@ const memory = new Map();
 const video = $("video");
 
 function indexed(entry) {
-  const { caption, saveState, saving, ...data } = entry;
+  const { caption, saveState, saving, offlineNotice, ...data } = entry;
   data.offlineUpdated = offlineReady(data) ? data.updated : undefined;
   return data;
 }
@@ -76,7 +76,12 @@ function transaction(names, update) {
     const tx = db.transaction(names, "readwrite");
     tx.oncomplete = resolve;
     tx.onabort = () => reject(tx.error);
-    update(tx);
+    try {
+      update(tx);
+    } catch (error) {
+      tx.abort();
+      reject(error);
+    }
   });
 }
 
@@ -135,6 +140,29 @@ export async function recordFor(source, title) {
   return existing ? withCaption(existing) : { id: crypto.randomUUID(), source, title };
 }
 
+async function restoreBrowserCopy(record) {
+  if (!record.cached || !db) return;
+  let file;
+  await transaction(["movies", "files"], tx => {
+    const copy = tx.objectStore("files").get(record.id);
+    copy.onsuccess = () => {
+      file = copy.result;
+      if (file) return;
+      const movies = tx.objectStore("movies");
+      const lookup = movies.get(record.id);
+      lookup.onsuccess = () => {
+        const current = lookup.result;
+        if (current?.cached) {
+          Object.assign(current, { cached: false, copyBytes: 0, copyMissing: true });
+          movies.put(indexed(current), record.id);
+        }
+        Object.assign(record, { cached: false, copyBytes: 0, copyMissing: current?.copyMissing === true });
+      };
+    };
+  });
+  return file;
+}
+
 export async function restore(id) {
   const record = db ? await read("movies", id) : memory.get(id);
   if (!record) {
@@ -143,8 +171,7 @@ export async function restore(id) {
   }
   let file;
   if (record.kind === "file") {
-    const saved = record.cached && db && await read("files", id);
-    if (record.cached && !saved) await updateOffline(record, { cached: false, copyBytes: 0 });
+    const saved = await restoreBrowserCopy(record);
     file = saved || (temporary?.id === id ? temporary.file : undefined);
   }
   const entry = await withCaption(record);
@@ -180,6 +207,7 @@ export function availability(entry) {
   $("saveOffline").disabled = !!entry.saving;
   $("cancelOffline").hidden = !entry.job;
   $("cancelOffline").disabled = job?.state === "cancelling";
+  $("checkOffline").hidden = !entry.job || job?.state !== "unavailable";
   const progress = $("offlineProgress");
   progress.hidden = job?.state !== "saving";
   if (!progress.hidden) {
@@ -188,17 +216,22 @@ export function availability(entry) {
   }
   let status;
   if (!db) status = "History unavailable · enable browser storage";
+  else if (job?.state === "unavailable") status = "Could not check the save. Keep Subframe running and check again.";
   else if (job?.state === "cancelling") status = "Cancelling offline save…";
   else if (job?.state === "saving") status = "Saving offline · " + formatSize(job.received) + " of " + formatSize(job.total);
   else if (entry.job) status = "Queued for offline saving";
   else if (entry.saving) status = "Saving offline…";
   else if (entry.key) status = "Available offline · Saved stream";
+  else if (entry.saveInterrupted) status = "Offline save incomplete · Start a new save";
+  else if (entry.copyMissing) status = entry.link
+    ? "Saved stream missing · Save a new copy"
+    : "Browser copy missing · Save a new copy";
   else if (entry.link) status = "Streaming · Requires Stremio";
   else if (entry.sample) status = offlineReady(entry) ? "Available offline · Sample movie" : "Sample movie";
   else if (entry.kind === "path") status = "Available offline · Original file required";
   else if (entry.cached) status = "Available offline · Browser storage";
   else status = "Local playback · Save a browser copy for offline use";
-  $("offlineStatus").textContent = failed || status;
+  $("offlineStatus").textContent = entry.offlineNotice || failed || status;
 }
 
 export function watch(entry, file) {
@@ -230,7 +263,7 @@ function writeMovie(entry, { patch, file, caption } = {}) {
         next = snapshot;
         // Playback checkpoints from another tab must preserve explicit settings and copy changes.
         if (existing) {
-          for (const key of ["cached", "copyBytes", "key", "job", "subtitleMatch"]) next[key] = existing[key];
+          for (const key of ["cached", "copyBytes", "copyMissing", "saveInterrupted", "key", "job", "subtitleMatch"]) next[key] = existing[key];
         }
       }
       movies.put(indexed(next), entry.id);
@@ -266,9 +299,11 @@ export async function saveMatch(entry, match) {
 export async function saveBrowserCopy(entry, file) {
   if (!db) throw Error("Enable browser storage to save a copy.");
   try {
-    await updateOffline(entry, { cached: true, copyBytes: file.size }, file);
-  } catch {
-    throw Error("Could not save an offline copy. Check available browser storage.");
+    await updateOffline(entry, { cached: true, copyBytes: file.size, copyMissing: false }, file);
+  } catch (error) {
+    if (error?.name === "QuotaExceededError")
+      throw Error("Browser storage is full. Remove an offline copy or free disk space and try again.");
+    throw Error("Could not save an offline copy. Check browser storage settings and available space.");
   }
   if (temporary?.id === entry.id) temporary = undefined;
 }
@@ -299,7 +334,10 @@ export async function loadSample(entry) {
   if (!hosted) return { url: path };
   const cache = await globalThis.caches?.open(sampleCache).catch(() => null);
   const saved = await cache?.match(path);
-  const response = saved || await fetch(path);
+  if (entry.cached && !saved) await updateOffline(entry, { cached: false, copyMissing: true });
+  const response = saved || await fetch(path).catch(() => {
+    throw Error("This sample is not available offline. Connect to the internet and open it again.");
+  });
   if (!response.ok) throw Error("Could not load the sample movie.");
   const blob = await response.blob();
   let cached = !!saved;
@@ -316,7 +354,7 @@ export async function removeSampleCopy(entry) {
   if (!hosted) return;
   const cache = await caches.open(sampleCache);
   await cache.delete(samplePath(entry.id));
-  await updateOffline(entry, { cached: false });
+  await updateOffline(entry, { cached: false, copyMissing: false });
 }
 
 function capture() {
@@ -438,6 +476,7 @@ async function storageSummary() {
       if (response.ok) {
         const { saved, partial, quota } = await response.json();
         labels.push("Desktop offline storage · " + formatSize(saved + partial) + " of " + formatSize(quota));
+        if (partial) labels.push(formatSize(partial) + " in unfinished saves");
       }
     } catch {}
   }

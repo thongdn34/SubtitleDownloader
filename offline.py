@@ -94,7 +94,7 @@ class OfflineSaves:
                 ):
                     return job.snapshot()
             if len(active) >= MAX_PENDING:
-                raise Problem("The offline queue is full. Try again when a save finishes.", 429)
+                raise Problem("The offline queue is full. Try again when a save finishes.", 429, code="offline_queue_full")
             pending = [job for job in active if job.path.parent == folder]
             try:
                 folder.mkdir(parents=True, exist_ok=True)
@@ -107,9 +107,9 @@ class OfflineSaves:
             except OSError:
                 raise Problem("Could not check offline storage. Check the folder and its permissions.") from None
             if saved + partial + reserved > quota:
-                raise Problem("Offline storage limit reached. Remove a saved copy and try again.", 409)
+                raise Problem("Offline storage limit reached. Remove a saved copy or free space used by unfinished saves.", 409, code="offline_quota")
             if remaining + FREE_RESERVE > free:
-                raise Problem("Not enough free disk space to save this stream.", 409)
+                raise Problem("Not enough free disk space to save this stream.", 409, code="offline_disk_space")
 
             suffix = Path(source.name).suffix.lower()
             key = secrets.token_hex(24) + (suffix if suffix in VIDEO_EXTENSIONS else ".mkv")
@@ -135,8 +135,15 @@ class OfflineSaves:
                     return {"job": path.name, "state": "saved", "received": size, "total": size, "key": path.name}
             except FileNotFoundError:
                 pass
+            except OSError:
+                raise Problem("Could not access desktop offline storage. Check its permissions.", 503, code="offline_unavailable") from None
             if not job or job.state == "saved":
-                raise Problem("Offline save was interrupted or removed. Start a new save to retry.", 404)
+                if not job and path.with_name(path.name + ".part").is_file():
+                    raise Problem(
+                        "This save was interrupted. Reopen the stream and choose Save offline to start again.",
+                        404, code="offline_interrupted",
+                    )
+                raise Problem("The offline save is gone. Start a new save to retry.", 404, code="offline_save_missing")
             if cancel and job.state in {"queued", "saving"}:
                 job.cancel.set()
                 job.state = "cancelled" if job.state == "queued" else "cancelling"

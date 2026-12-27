@@ -433,6 +433,49 @@ def test_two_point_sync_aligns_and_exports_after_offline_copy_resume(page):
     assert cue_times(page) == [[1.1, 2.1], [5.1, 6.1], [11.1, 12.1]]
 
 
+def test_browser_copy_eviction_and_quota_keep_watch_history(page):
+    page.set_input_files("#movies", SAMPLE)
+    playwright.expect(page.locator("#saveOffline")).to_be_visible()
+    page.evaluate("""() => {
+      const put = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = function(value, key) {
+        if (this.name === 'files' && value instanceof Blob)
+          throw new DOMException('Quota reached', 'QuotaExceededError');
+        return put.call(this, value, key);
+      };
+      window.restorePut = () => { IDBObjectStore.prototype.put = put; };
+    }""")
+    page.click("#saveOffline")
+    playwright.expect(page.locator("#offlineStatus")).to_contain_text("Browser storage is full")
+    page.evaluate("window.restorePut()")
+    page.click("#saveOffline")
+    playwright.expect(page.locator("#offlineStatus")).to_contain_text("Browser storage")
+    page.set_input_files("#subtitle", DRIFT_CAPTIONS)
+    playwright.expect(page.locator("#trackName")).to_have_text("drift.srt")
+    movie_url = page.url
+    page.evaluate("""async () => {
+      const id = new URLSearchParams(location.search).get('id');
+      const db = await new Promise(resolve => {
+        const open = indexedDB.open('subframe');
+        open.onsuccess = () => resolve(open.result);
+      });
+      await new Promise(resolve => {
+        const tx = db.transaction('files', 'readwrite');
+        tx.objectStore('files').delete(id);
+        tx.oncomplete = resolve;
+      });
+      db.close();
+    }""")
+    page.reload()
+    playwright.expect(page.locator("#error")).to_contain_text("Your browser removed this offline copy")
+    page.set_input_files("#movies", SAMPLE)
+    playwright.expect(page.locator("#trackName")).to_have_text("drift.srt")
+    playwright.expect(page.locator("#offlineStatus")).to_contain_text("Browser copy missing")
+    assert page.url == movie_url
+    page.click("#saveOffline")
+    playwright.expect(page.locator("#offlineStatus")).to_contain_text("Browser storage")
+
+
 def test_two_point_sync_uses_the_movie_clock_in_compatibility_mode(page):
     page.get_by_role("link", name="Player", exact=True).click()
     page.fill("#path", str(SAMPLE))

@@ -257,7 +257,9 @@ def open_offline():
             raise FileNotFoundError
         movie_hash = calculate_hash(path)
     except FileNotFoundError:
-        raise Problem("Offline copy missing. Reopen the stream in Stremio.", 404) from None
+        raise Problem("Offline copy missing. Reopen the stream in Stremio.", 404, code="offline_copy_missing") from None
+    except OSError:
+        raise Problem("Could not read the offline copy. Check its permissions.", 503, code="offline_unavailable") from None
     return {"id": register_movie(path, movie_hash)}
 
 
